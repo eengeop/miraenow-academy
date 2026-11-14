@@ -26,7 +26,7 @@ if (command === 'register' && file) {
   console.log(`Managed copy expires: ${notice.expiresAt}`);
   try {
     await recordOriginal(notice, source, uploads);
-    console.log(`Original deletion due: ${notice.expiresAt}`);
+    console.log('PC original deletion: manual, at your chosen time');
   } catch (error) {
     console.error(`Original record failed: ${error.message}`);
     console.error(`Recover with: npm run notices -- record ${notice.id} <same-uploads-file>`);
@@ -37,12 +37,12 @@ if (command === 'register' && file) {
   if (!notice) throw new Error('Unknown managed notice ID');
   const { uploads, source } = await uploadSource(extra);
   await recordOriginal(notice, source, uploads);
-  console.log(`Original deletion due: ${notice.expiresAt}`);
+  console.log('PC original deletion: manual, at your chosen time');
 } else if (command === 'originals' && !file) {
   const records = await listOriginals();
   if (!records.length) console.log('No open original deletion records');
   for (const record of records) {
-    console.log(`${record.due ? 'DUE' : 'PENDING'} ${record.id} uploads/${record.source} ${record.deleteAt}`);
+    console.log(`OPEN ${record.id} uploads/${record.source} registered ${record.registeredAt}`);
   }
 } else if (command === 'confirm-deleted' && file && !extra) {
   await confirmOriginalDeleted(file);

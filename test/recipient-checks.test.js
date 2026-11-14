@@ -26,7 +26,7 @@ test('recipient review records only a private code after matching original and m
     assert.equal((await listRecipientChecks(options))[0].reviewedAt, null);
     await assert.rejects(recordRecipientCheck(notice.id, 'Student Name', options), /roster code/);
     const reviewed = await recordRecipientCheck(notice.id, 'ROSTER_001', options);
-    assert.equal(reviewed.deleteAt, notice.expiresAt);
+    assert.equal(reviewed.deleteAt, undefined);
     assert.equal((await listRecipientChecks(options))[0].changed, false);
     assert.ok((await listRecipientChecks(options))[0].reviewedAt);
     const saved = JSON.parse(await readFile(checksLedger, 'utf8'));

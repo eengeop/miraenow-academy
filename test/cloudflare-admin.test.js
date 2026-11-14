@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
+import test from 'node:test';
+import { handleAdminRequest } from '../cloudflare/admin-worker.js';
+import { resolveLink, linkLifetimeMs } from '../cloudflare/link-store.js';
+
+const now = Date.UTC(2026, 10, 15);
+const base = 'https://admin.example.workers.dev';
+const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0]);
+const schema = await readFile(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
+
+function setup() {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(schema);
+  const objects = new Map();
+  const bind = (sql, args) => ({
+    first: async () => sqlite.prepare(sql).get(...args) || null,
+    all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
+    run: async () => ({ meta: { changes: sqlite.prepare(sql).run(...args).changes } }),
+    execute: () => sqlite.prepare(sql).run(...args),
+  });
+  const env = {
+    PUBLIC_NOTICE_BASE_URL: 'https://parent.example.workers.dev',
+    DB: {
+      prepare: (sql) => ({ bind: (...args) => bind(sql, args) }),
+      batch: async (statements) => {
+        sqlite.exec('BEGIN');
+        try { const result = statements.map((statement) => statement.execute()); sqlite.exec('COMMIT'); return result; }
+        catch (error) { sqlite.exec('ROLLBACK'); throw error; }
+      },
+    },
+    NOTICES: { put: async (key, bytes) => objects.set(key, bytes), delete: async (key) => objects.delete(key) },
+  };
+  return { env, objects, close: () => sqlite.close() };
+}
+
+const request = (path, options) => new Request(base + path, options);
+const access = { access: { aud: 'fictional-access-app' } };
+
+test('admin Worker denies every route without Cloudflare Access context', async () => {
+  const { env, objects, close } = setup();
+  try {
+    const form = new FormData();
+    form.set('studentName', '가상 학생');
+    form.set('file', new File([png], 'fictional.png', { type: 'image/png' }));
+    for (const [path, options] of [
+      ['/', {}], ['/api/notices', {}],
+      ['/api/notices', { method: 'POST', headers: { Origin: base }, body: form }],
+    ]) {
+      assert.equal((await handleAdminRequest(request(path, options), env, {}, now)).status, 403);
+    }
+    assert.equal(objects.size, 0);
+  } finally { close(); }
+});
+
+test('each student upload makes an isolated 30-day link; revoke and reissue work', async () => {
+  const { env, objects, close } = setup();
+  try {
+    const urls = [];
+    for (const name of ['가상 학생 A', '가상 학생 B', '가상 학생 C']) {
+      const form = new FormData();
+      form.set('studentName', name);
+      form.set('file', new File([png], 'fictional.png', { type: 'image/png' }));
+      const response = await handleAdminRequest(request('/api/notices', { method: 'POST', headers: { Origin: base }, body: form }), env, access, now);
+      assert.equal(response.status, 201);
+      const body = await response.json();
+      assert.equal(body.studentName, name);
+      assert.equal(body.expiresAt, now + linkLifetimeMs);
+      urls.push(body.url);
+    }
+    assert.equal(new Set(urls).size, 3);
+    assert.equal(objects.size, 3);
+    const listed = await (await handleAdminRequest(request('/api/notices'), env, access, now)).json();
+    assert.deepEqual(new Set(listed.notices.map((n) => n.studentName)), new Set(['가상 학생 A', '가상 학생 B', '가상 학생 C']));
+    assert.equal(JSON.stringify(listed).includes('/n/'), false);
+    const [first, second] = urls.map((url) => url.split('/').at(-1));
+    const firstNotice = await resolveLink(env.DB, first, now);
+    const secondNotice = await resolveLink(env.DB, second, now);
+    assert.notEqual(firstNotice.id, secondNotice.id);
+    assert.equal((await handleAdminRequest(request(`/api/notices/${firstNotice.id}/revoke`, { method: 'POST', headers: { Origin: base } }), env, access, now)).status, 200);
+    assert.equal(await resolveLink(env.DB, first, now), null);
+    assert.ok(await resolveLink(env.DB, second, now));
+    const reissued = await (await handleAdminRequest(request(`/api/notices/${firstNotice.id}/reissue`, { method: 'POST', headers: { Origin: base } }), env, access, now + 1000)).json();
+    assert.ok(await resolveLink(env.DB, reissued.url.split('/').at(-1), now + 1000));
+    assert.equal(await resolveLink(env.DB, reissued.url.split('/').at(-1), now + linkLifetimeMs), null);
+  } finally { close(); }
+});
+
+test('upload rejects cross-origin, invalid bytes and oversized files', async () => {
+  const { env, objects, close } = setup();
+  try {
+    const form = new FormData();
+    form.set('studentName', '가상 학생');
+    form.set('file', new File(['wrong'], 'fake.png', { type: 'image/png' }));
+    assert.equal((await handleAdminRequest(request('/api/notices', { method: 'POST', body: form, headers: { Origin: 'https://other.example' } }), env, access, now)).status, 403);
+    assert.equal((await handleAdminRequest(request('/api/notices', { method: 'POST', body: form, headers: { Origin: base } }), env, access, now)).status, 400);
+    assert.equal(objects.size, 0);
+  } finally { close(); }
+});

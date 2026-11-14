@@ -15,7 +15,7 @@ function database() {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
   db.exec(schema);
-  db.prepare('INSERT INTO notices VALUES (?, ?, ?, ?, ?)')
+  db.prepare('INSERT INTO notices (id, object_key, mime_type, registered_at, expires_at) VALUES (?, ?, ?, ?, ?)')
     .run(id, `demo/${id}.png`, 'image/png', now, deadline);
   db.prepare('INSERT INTO links VALUES (?, ?, ?, ?, ?)')
     .run(oldDigest, id, 1, now, deadline);

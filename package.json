@@ -7,6 +7,7 @@
     "dev": "node server.js",
     "links": "node scripts/links.js",
     "notices": "node scripts/notices.js",
+    "recipient-check": "node scripts/recipient-check.js",
     "build": "node scripts/build.js",
     "build:cloudflare": "node scripts/build-cloudflare.js",
     "prepare:cloudflare-demo": "node scripts/prepare-cloudflare-demo.js",

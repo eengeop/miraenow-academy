@@ -97,6 +97,8 @@ npm run notices -- purge
 
 Cloudflare에는 가상 데모와 별도로 [빈 운영 후보 환경](docs/cloudflare-production.md)을 준비했습니다. 실제 안내장 원격 등록·발송은 운영 전 조건을 확인한 뒤 구현합니다.
 
+로컬 준비가 끝난 안내장은 `npm run prepare:production-registration -- <안내장-ID>`로 수신자 대조 기록·파일 해시·만료일을 사전 검사할 수 있습니다. 결과는 Git 제외 `private/`에만 기록되고, 파일 업로드나 링크 발급은 하지 않습니다.
+
 ## 개발 원칙
 
 작은 기능 브랜치와 PR로 진행합니다. 각 PR은 화면 캡처, 실행한 검증, 남은 작업을 기록합니다. 실행 방법과 설계 결정은 이 문서와 `docs/`에 갱신합니다.

@@ -18,9 +18,11 @@ Node.js 24 이상과 Wrangler 로그인이 필요하다. `npm run build:cloudfla
 
 예약 작업은 매시 정각 UTC에 설정했다. 같은 코드의 가상 데모 예약 삭제는 [Cloudflare 데모 기록](cloudflare-demo.md)에서 확인했지만, 이 운영 후보 자원의 예약 삭제는 아직 별도로 확인하지 않았다.
 
+계정 설정의 세부 점검 결과는 공개 저장소 밖에서 관리한다. 실제 자료 등록 전에 계정 소유자가 2단계 인증과 복구 코드 보관을 완료하고, 로그인 세션·Wrangler 권한·API 키·Worker 및 R2 로그 설정을 확인한다. D1 Time Travel은 Workers Free에서 최대 7일의 복구 이력을 제공하며, 제공자 내부의 R2 최종 제거 시점은 별도 확인이 필요하다. [Cloudflare 2단계 인증](https://developers.cloudflare.com/fundamentals/user-profiles/2fa/), [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)
+
 ## 실제 자료 등록 전 조건
 
-- 계정 로그인 기기·2단계 인증·Wrangler 인증 방식과 토큰 권한을 확인한다.
+- 계정 소유자가 2단계 인증을 설정하고 활성 상태를 확인한다. 로그인 세션·Wrangler 권한·API 키를 검토한다.
 - D1 복구 이력, R2·로그·분석 데이터의 제공자 보존 범위와 운영자의 삭제 방법을 확인한다.
 - 로컬 [실제 안내장 준비 절차](real-notice-runbook.md)의 수신자 대조 기록과 원본 삭제 예정일을 원격 등록 전 검사하는 비공개 명령을 만든다. 파일명·명단 코드·원본 링크 토큰을 공개 PR, 명령 인수, 로그에 넣지 않는다.
 - 원격 등록·발송 전 가상 자료로 등록 실패 복구, 링크 폐기·재발급, 30일 만료 및 이 환경의 예약 정리를 확인한다.

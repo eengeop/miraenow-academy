@@ -73,6 +73,13 @@ export async function handleRequest(request, env, now = Date.now()) {
 
 export default {
   fetch(request, env) {
+    if (env.SERVICE_MODE === 'production') {
+      const path = new URL(request.url).pathname;
+      if (['/styles.css', '/pdf-viewer.js', '/vendor/pdf.mjs', '/vendor/pdf.worker.mjs'].includes(path)
+        && ['GET', 'HEAD'].includes(request.method)) {
+        return env.ASSETS.fetch(request);
+      }
+    }
     return handleRequest(request, env);
   },
   scheduled(event, env, context) {

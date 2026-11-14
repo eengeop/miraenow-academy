@@ -95,6 +95,8 @@ npm run notices -- purge
 
 등록 후에는 원본 내용과 비공개 수신자 명단을 사람이 대조하고 `npm run recipient-check -- review <안내장-ID>`로 확인 기록을 남깁니다. 명단에는 이름·전화번호 대신 별도 관리 코드를 사용합니다. `npm run recipient-check -- status`는 확인 여부와 원본 삭제 예정일을 표시합니다. 이 확인은 로컬 준비 절차이며 Cloudflare 데모에 실제 자료를 올리지 않습니다. 순서는 [실제 안내장 준비 절차](docs/real-notice-runbook.md)를 참고합니다.
 
+Cloudflare에는 가상 데모와 별도로 [빈 운영 후보 환경](docs/cloudflare-production.md)을 준비했습니다. 실제 안내장 원격 등록·발송은 운영 전 조건을 확인한 뒤 구현합니다.
+
 ## 개발 원칙
 
 작은 기능 브랜치와 PR로 진행합니다. 각 PR은 화면 캡처, 실행한 검증, 남은 작업을 기록합니다. 실행 방법과 설계 결정은 이 문서와 `docs/`에 갱신합니다.

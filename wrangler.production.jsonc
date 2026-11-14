@@ -1,0 +1,34 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "miraenow-notices",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-11-13",
+  "workers_dev": true,
+  "observability": {
+    "enabled": false
+  },
+  "vars": {
+    "SERVICE_MODE": "production"
+  },
+  "assets": {
+    "directory": "./cloudflare/dist",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "miraenow-notices",
+      "database_id": "ea6d4810-4b10-4447-90da-c4a44ceb48f1"
+    }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "NOTICES",
+      "bucket_name": "miraenow-notices"
+    }
+  ],
+  "triggers": {
+    "crons": ["0 * * * *"]
+  }
+}

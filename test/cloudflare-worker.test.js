@@ -68,6 +68,18 @@ test('Cloudflare fetch handler ignores its execution context when checking link 
   assert.equal(response.status, 200);
 });
 
+test('production Worker hides sample pages and serves only required PDF assets', async () => {
+  const { env, calls } = await bindings();
+  env.SERVICE_MODE = 'production';
+  for (const path of ['/', '/index.html', '/sample-notice.svg', '/pdf.html', '/app.js']) {
+    assert.equal((await worker.fetch(request(path), env)).status, 404);
+  }
+  assert.deepEqual(calls.templates, []);
+  assert.equal((await worker.fetch(request('/pdf-viewer.js'), env)).status, 200);
+  assert.deepEqual(calls.templates, ['/pdf-viewer.js']);
+  assert.equal((await worker.fetch(request(`/n/${token}`), env)).status, 200);
+});
+
 test('Worker does not read R2 for unknown, revoked, or malformed links', async () => {
   const { env, calls } = await bindings({ active: false });
   for (const path of [`/n/${token}/asset`, `/n/${'B'.repeat(43)}/download`, '/n/bad/asset']) {

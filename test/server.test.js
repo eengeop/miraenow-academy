@@ -18,6 +18,13 @@ test('serves the mobile viewer and long sample image', async () => {
   assert.equal(page.status, 200);
   assert.match(html, /name="viewport"/);
   assert.match(html, /sample-notice\.svg/);
+  assert.match(html, /academy-logo\.png/);
+  assert.doesNotMatch(html, /Prototype/i);
+
+  const logo = await fetch(`${origin}/academy-logo.png`);
+  assert.equal(logo.status, 200);
+  assert.equal(logo.headers.get('content-type'), 'image/png');
+  assert.ok((await logo.arrayBuffer()).byteLength > 1000);
 
   const image = await fetch(`${origin}/sample-notice.svg`);
   assert.equal(image.status, 200);

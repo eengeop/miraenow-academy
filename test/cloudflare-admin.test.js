@@ -153,6 +153,7 @@ test('image upload stores a private preview beside the original and rejects malf
     form.set('preview', new File([jpeg], 'preview.jpg', { type: 'image/jpeg' }));
     const response = await handleAdminRequest(request('/api/notices', { method: 'POST', headers: { Origin: base }, body: form }), env, access, now);
     assert.equal(response.status, 201);
+    assert.match(response.headers.get('Server-Timing'), /receive;dur=[0-9.]+, validate;dur=[0-9.]+, storage;dur=[0-9.]+, database;dur=[0-9.]+/);
     const { url } = await response.json();
     const notice = await resolveLink(env.DB, url.split('/').at(-1), now);
     assert.equal(notice.mimeType, 'image/png');

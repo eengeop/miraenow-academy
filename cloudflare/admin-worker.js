@@ -66,11 +66,13 @@ export async function handleAdminRequest(request, env, context, now = Date.now()
   if (request.method !== 'POST') return json({ error: '찾을 수 없습니다.' }, 404);
   if (request.headers.get('Origin') !== url.origin) return json({ error: '잘못된 요청 출처입니다.' }, 403);
   if (path === '/api/notices') {
+    const startedAt = performance.now();
     const key = await importDerivationKey(env.LINK_DERIVATION_KEY);
     const length = Number(request.headers.get('Content-Length'));
     if (length > maxBytes + maxPreviewBytes + 64 * 1024) return json({ error: '업로드 용량이 너무 큽니다.' }, 413);
     if (!request.headers.get('Content-Type')?.startsWith('multipart/form-data;')) return json({ error: '파일과 학생 이름을 입력하세요.' }, 400);
     const form = await request.formData();
+    const receivedAt = performance.now();
     const studentName = form.get('studentName');
     const file = form.get('file');
     const preview = form.get('preview');
@@ -94,6 +96,7 @@ export async function handleAdminRequest(request, env, context, now = Date.now()
     if (previewBytes && !validFile(previewBytes, 'image/jpeg')) {
       return json({ error: '열람용 이미지 형식이나 크기가 올바르지 않습니다.' }, 400);
     }
+    const validatedAt = performance.now();
     const id = crypto.randomUUID();
     const objectKey = `notices/${id}.${types.get(file.type)}`;
     const previewKey = previewBytes ? `notices/${id}-preview.jpg` : null;
@@ -104,10 +107,19 @@ export async function handleAdminRequest(request, env, context, now = Date.now()
       const results = await Promise.allSettled(uploads);
       const failed = results.find((result) => result.status === 'rejected');
       if (failed) throw failed.reason;
+      const storedAt = performance.now();
       const token = await registerAdminNotice(env.DB, key, {
         id, objectKey, previewKey, mimeType: file.type, studentName: studentName.trim(), expiresAt,
       }, now);
-      return json({ id, studentName: studentName.trim(), url: linkUrl(env, token), expiresAt }, 201);
+      const finishedAt = performance.now();
+      const response = json({ id, studentName: studentName.trim(), url: linkUrl(env, token), expiresAt }, 201);
+      response.headers.set('Server-Timing', [
+        `receive;dur=${(receivedAt - startedAt).toFixed(1)}`,
+        `validate;dur=${(validatedAt - receivedAt).toFixed(1)}`,
+        `storage;dur=${(storedAt - validatedAt).toFixed(1)}`,
+        `database;dur=${(finishedAt - storedAt).toFixed(1)}`,
+      ].join(', '));
+      return response;
     } catch (error) {
       await env.DB.prepare('DELETE FROM links WHERE notice_id = ?').bind(id).run();
       await env.DB.prepare('DELETE FROM notices WHERE id = ?').bind(id).run();

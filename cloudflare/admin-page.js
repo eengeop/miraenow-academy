@@ -15,7 +15,17 @@ export const adminPage = `<!doctype html>
 </main><script>
 const form=document.querySelector('#upload-form'),status=document.querySelector('#upload-status'),result=document.querySelector('#result'),list=document.querySelector('#notices');
 function message(target,value,isError=false){target.textContent=value;target.classList.toggle('error',isError)}
-async function api(path,options){const response=await fetch(path,{cache:'no-store',...options});const body=await response.json();if(!response.ok)throw Error(body.error||'요청에 실패했습니다.');return body}
+async function api(path,options){const response=await fetch(path,{cache:'no-store',...options});const body=await response.json();if(!response.ok)throw Error(body.error||'요청에 실패했습니다.');return {...body,serverTiming:response.headers.get('Server-Timing')}}
+function timingDetail(header,totalMs){
+  if(!header)return '';
+  const phases=Object.fromEntries(header.split(',').map(part=>{const match=part.trim().match(/^(receive|validate|storage|database);dur=([0-9.]+)$/);return match?[match[1],Number(match[2])]:[]} ).filter(pair=>pair.length));
+  if(!Number.isFinite(phases.storage)||!Number.isFinite(phases.database))return '';
+  const seconds=value=>(value/1000).toFixed(1)+'초';
+  const known=Object.values(phases).reduce((sum,value)=>sum+value,0);
+  return ' (요청 수신 '+seconds(phases.receive||0)+' · 파일 확인 '+seconds(phases.validate||0)+
+    ' · R2 저장 '+seconds(phases.storage)+' · URL 발급 '+seconds(phases.database)+
+    ' · 기타 전송 '+seconds(Math.max(0,totalMs-known))+')';
+}
 async function makePreview(file){
   if(!file||!file.type.startsWith('image/')||file.size<1024*1024||typeof createImageBitmap!=='function')return null;
   let bitmap;
@@ -53,10 +63,12 @@ form.addEventListener('submit',async event=>{
     message(status,'등록 중…');
     const uploadStart=performance.now();
     const data=await api('/api/notices',{method:'POST',body:dataToSend});
-    const uploadSeconds=((performance.now()-uploadStart)/1000).toFixed(1);
+    const uploadMs=performance.now()-uploadStart;
+    const uploadSeconds=(uploadMs/1000).toFixed(1);
     showUrl(data.url,data.studentName);
     message(status,(preview?'열람용 이미지를 최적화해 등록했습니다. ':'원본으로 등록했습니다. ')+
-      '이미지 준비 '+prepareSeconds+'초 · 전송·등록 '+uploadSeconds+'초. URL을 보내기 전에 파일과 수신자를 확인하세요.');
+      '이미지 준비 '+prepareSeconds+'초 · 전송·등록 '+uploadSeconds+'초'+timingDetail(data.serverTiming,uploadMs)+
+      '. URL을 보내기 전에 파일과 수신자를 확인하세요.');
     form.reset();
     await refresh();
   }catch(error){message(status,error.message,true)}finally{button.disabled=false}

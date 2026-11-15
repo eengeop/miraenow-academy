@@ -27,7 +27,7 @@ URL 원문은 D1에 저장하지 않는다. D1에는 링크 해시와 안내장�
 4. 관리 Worker와 뷰어 Worker를 이 코드로 배포한다. 뷰어 Worker의 예약 작업이 완료되지 않은 업로드 파일을 만료 후 1시간의 여유를 두고 정리한다. 관리 페이지의 `GET /api/upload-config`가 `direct: true`인지 확인한다.
 5. 가상 PNG로 원본·열람본 업로드, URL 열람, 원본 다운로드 일치, 링크 폐기, 미완료 업로드 정리를 확인한다. 기존 경로와 동일한 파일 크기로 시간을 비교한다. 실제 자료는 이 검증 후 사용한다.
 
-2026-11-16 가상 데모·운영 후보 D1에 004 마이그레이션을 적용했다. 운영 후보 R2의 기존 CORS 정책은 없었고, `cloudflare/cors-production.json`을 적용한 뒤 관리 화면 출처와 PUT·두 요청 헤더만 허용하는 것을 확인했다. 가상 객체 경로의 브라우저 사전 요청은 204와 해당 CORS 허용 헤더를 반환했다. 관리 Worker와 두 뷰어 Worker를 배포했고, 미인증 관리 API는 Access 로그인(302), 운영 후보 뷰어 루트는 404로 응답했다. `R2_ACCOUNT_ID`는 관리 Worker Secret에 설정했다. R2 API 토큰은 아직 만들거나 설정하지 않았으므로 직접 업로드는 활성화되지 않았다.
+2026-11-16 가상 데모·운영 후보 D1에 004 마이그레이션을 적용했다. 운영 후보 R2의 기존 CORS 정책은 없었고, `cloudflare/cors-production.json`을 적용한 뒤 관리 화면 출처와 PUT·두 요청 헤더만 허용하는 것을 확인했다. 가상 객체 경로의 브라우저 사전 요청은 204와 해당 CORS 허용 헤더를 반환했다. 관리 Worker와 두 뷰어 Worker를 배포했고, 미인증 관리 API는 Access 로그인(302), 운영 후보 뷰어 루트는 404로 응답했다. 세 R2 Secret을 관리 Worker에 설정한 후 관리 API의 `direct: true`를 확인했다. 가상 PNG 등록·열람·원본 저장과 시험 자료 정리 결과는 [성능 개선 사례](performance-case-study.md)에 기록했다.
 
 관리 Worker는 Access와 같은 출처 검증 후 5분짜리 무작위 객체용 PUT URL을 발급한다. 두 URL은 `Content-Type`과 `If-None-Match: *` 헤더를 서명해 새 객체만 만들 수 있다. 원본·열람본의 R2 크기, 형식, 파일 시작 부분을 확인하고 D1에 안내장과 링크를 한 번의 트랜잭션으로 등록한다. 발급된 학부모 URL은 서버가 저장을 확인하기 전에는 존재하지 않는다. 이 경로도 다운로드에는 업로드한 원본을 그대로 제공하고, 서버 복사본·링크는 등록 후 30일에 만료된다. [R2 presigned URL](https://developers.cloudflare.com/r2/api/s3/presigned-urls/), [R2 CORS](https://developers.cloudflare.com/r2/buckets/cors/)
 

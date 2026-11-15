@@ -51,8 +51,11 @@ export async function handleAdminRequest(request, env, context, now = Date.now()
         n.admin_nonce AS adminNonce,
         (SELECT l.digest FROM links l WHERE l.notice_id = n.id AND l.active = 1 AND l.expires_at > ?
           ORDER BY l.issued_at DESC LIMIT 1) AS activeDigest
-      FROM notices n WHERE n.expires_at > ? ORDER BY n.registered_at DESC LIMIT 100
-    `).bind(now, now).all();
+      FROM notices n
+      WHERE n.expires_at > ?
+        AND EXISTS(SELECT 1 FROM links l WHERE l.notice_id = n.id AND l.active = 1 AND l.expires_at > ?)
+      ORDER BY n.registered_at DESC LIMIT 100
+    `).bind(now, now, now).all();
     const notices = await Promise.all(results.map(async ({ adminNonce, activeDigest, ...notice }) => {
       const token = await restoreAdminToken(key, notice.id, adminNonce, activeDigest);
       return { ...notice, active: Boolean(activeDigest), url: token ? linkUrl(env, token) : null };

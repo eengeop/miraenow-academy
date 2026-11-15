@@ -16,6 +16,20 @@ export const adminPage = `<!doctype html>
 const form=document.querySelector('#upload-form'),status=document.querySelector('#upload-status'),result=document.querySelector('#result'),list=document.querySelector('#notices');
 function message(target,value,isError=false){target.textContent=value;target.classList.toggle('error',isError)}
 async function api(path,options){const response=await fetch(path,{cache:'no-store',...options});const body=await response.json();if(!response.ok)throw Error(body.error||'요청에 실패했습니다.');return {...body,serverTiming:response.headers.get('Server-Timing')}}
+let directUploadEnabled=false;
+const directUploadConfig=api('/api/upload-config').then(config=>{directUploadEnabled=Boolean(config.direct)}).catch(()=>{});
+async function copyUrl(url,button){try{await navigator.clipboard.writeText(url);button.textContent='복사 완료'}catch{message(status,'복사할 수 없습니다. URL을 직접 선택하세요.',true)}}
+async function directUpload(file,preview,studentName){
+  const session=await api('/api/uploads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({studentName,mimeType:file.type,size:file.size,previewSize:preview?.size||null})});
+  async function put(target,blob){
+    const response=await fetch(target.url,{method:'PUT',headers:target.headers,body:blob,credentials:'omit',referrerPolicy:'no-referrer'});
+    if(!response.ok)throw Error('R2 파일 전송에 실패했습니다 ('+response.status+'). 잠시 후 다시 시도하세요.');
+  }
+  message(status,'원본과 열람용 이미지 전송 중…');
+  await Promise.all([put(session.original,file),preview?put(session.preview,preview):null]);
+  message(status,'파일 확인 및 URL 발급 중…');
+  return api('/api/uploads/'+session.id+'/complete',{method:'POST'});
+}
 function timingDetail(header,totalMs){
   if(!header)return '';
   const phases=Object.fromEntries(header.split(',').map(part=>{const match=part.trim().match(/^(receive|validate|storage|database);dur=([0-9.]+)$/);return match?[match[1],Number(match[2])]:[]} ).filter(pair=>pair.length));
@@ -45,8 +59,8 @@ async function makePreview(file){
     return blob?.type==='image/jpeg'&&blob.size<file.size*.85&&blob.size<=3*1024*1024?blob:null;
   }catch{return null}finally{bitmap?.close()}
 }
-function showUrl(url,name){result.replaceChildren();const box=document.createElement('div');box.className='result';const title=document.createElement('strong');title.textContent=name+' 안내장 URL';const link=document.createElement('a');link.href=url;link.textContent=url;link.target='_blank';link.rel='noreferrer';const copy=document.createElement('button');copy.type='button';copy.className='secondary';copy.textContent='URL 복사';copy.onclick=async()=>{try{await navigator.clipboard.writeText(url);message(status,'URL을 복사했습니다.')}catch{message(status,'복사할 수 없습니다. URL을 직접 선택하세요.',true)}};box.append(title,document.createElement('br'),link,document.createElement('br'),copy);result.append(box)}
-async function refresh(){try{const data=await api('/api/notices');list.replaceChildren();if(!data.notices.length){message(list,'등록된 안내장이 없습니다.');return}for(const notice of data.notices){const row=document.createElement('div');row.className='notice';const title=document.createElement('strong');title.textContent=notice.studentName||'이름 미등록';const meta=document.createElement('div');meta.className='muted';meta.textContent=new Date(notice.registeredAt).toLocaleString('ko-KR')+' 등록 · '+new Date(notice.expiresAt).toLocaleString('ko-KR')+' 만료 · '+(notice.active?'링크 활성':'링크 폐기');const actions=document.createElement('div');actions.className='actions';const revoke=document.createElement('button');revoke.className='danger';revoke.textContent='링크 폐기';revoke.disabled=!notice.active;revoke.onclick=async()=>{if(!confirm('이 안내장 링크를 즉시 폐기할까요?'))return;revoke.disabled=true;try{await api('/api/notices/'+notice.id+'/revoke',{method:'POST'});result.replaceChildren();message(status,'링크를 폐기했습니다.');await refresh()}catch(error){message(status,error.message,true);revoke.disabled=false}};const reissue=document.createElement('button');reissue.className='secondary';reissue.textContent='새 URL 발급';reissue.onclick=async()=>{if(!confirm('기존 링크가 있다면 즉시 폐기하고 새 URL을 발급할까요?'))return;reissue.disabled=true;try{const data=await api('/api/notices/'+notice.id+'/reissue',{method:'POST'});showUrl(data.url,notice.studentName||'안내장');message(status,'새 URL을 발급했습니다. 발송 전에 내용과 수신자를 확인하세요.');await refresh()}catch(error){message(status,error.message,true)}finally{reissue.disabled=false}};actions.append(revoke,reissue);row.append(title,meta);if(notice.url){const link=document.createElement('a');link.className='notice-link';link.href=notice.url;link.textContent=notice.url;link.target='_blank';link.rel='noreferrer';row.append(link);const copy=document.createElement('button');copy.className='secondary';copy.textContent='URL 복사';copy.onclick=async()=>{try{await navigator.clipboard.writeText(notice.url);message(status,'URL을 복사했습니다.')}catch{message(status,'복사할 수 없습니다. URL을 직접 선택하세요.',true)}};actions.prepend(copy)}else if(notice.active){const hint=document.createElement('p');hint.className='muted';hint.textContent='이전에 발급한 URL은 표시할 수 없습니다. 새 URL을 발급하세요.';row.append(hint)}row.append(actions);list.append(row)}}catch(error){message(list,error.message,true)}}
+function showUrl(url,name){result.replaceChildren();const box=document.createElement('div');box.className='result';const title=document.createElement('strong');title.textContent=name+' 안내장 URL';const link=document.createElement('a');link.href=url;link.textContent=url;link.target='_blank';link.rel='noreferrer';const copy=document.createElement('button');copy.type='button';copy.className='secondary';copy.textContent='URL 복사';copy.onclick=()=>copyUrl(url,copy);box.append(title,document.createElement('br'),link,document.createElement('br'),copy);result.append(box)}
+async function refresh(){try{const data=await api('/api/notices');list.replaceChildren();if(!data.notices.length){message(list,'등록된 안내장이 없습니다.');return}for(const notice of data.notices){const row=document.createElement('div');row.className='notice';const title=document.createElement('strong');title.textContent=notice.studentName||'이름 미등록';const meta=document.createElement('div');meta.className='muted';meta.textContent=new Date(notice.registeredAt).toLocaleString('ko-KR')+' 등록 · '+new Date(notice.expiresAt).toLocaleString('ko-KR')+' 만료 · '+(notice.active?'링크 활성':'링크 폐기');const actions=document.createElement('div');actions.className='actions';const revoke=document.createElement('button');revoke.className='danger';revoke.textContent='링크 폐기';revoke.disabled=!notice.active;revoke.onclick=async()=>{if(!confirm('이 안내장 링크를 즉시 폐기할까요?'))return;revoke.disabled=true;try{await api('/api/notices/'+notice.id+'/revoke',{method:'POST'});result.replaceChildren();message(status,'링크를 폐기했습니다.');await refresh()}catch(error){message(status,error.message,true);revoke.disabled=false}};const reissue=document.createElement('button');reissue.className='secondary';reissue.textContent='새 URL 발급';reissue.onclick=async()=>{if(!confirm('기존 링크가 있다면 즉시 폐기하고 새 URL을 발급할까요?'))return;reissue.disabled=true;try{const data=await api('/api/notices/'+notice.id+'/reissue',{method:'POST'});showUrl(data.url,notice.studentName||'안내장');message(status,'새 URL을 발급했습니다. 발송 전에 내용과 수신자를 확인하세요.');await refresh()}catch(error){message(status,error.message,true)}finally{reissue.disabled=false}};actions.append(revoke,reissue);row.append(title,meta);if(notice.url){const link=document.createElement('a');link.className='notice-link';link.href=notice.url;link.textContent=notice.url;link.target='_blank';link.rel='noreferrer';row.append(link);const copy=document.createElement('button');copy.className='secondary';copy.textContent='URL 복사';copy.onclick=()=>copyUrl(notice.url,copy);actions.prepend(copy)}else if(notice.active){const hint=document.createElement('p');hint.className='muted';hint.textContent='이전에 발급한 URL은 표시할 수 없습니다. 새 URL을 발급하세요.';row.append(hint)}row.append(actions);list.append(row)}}catch(error){message(list,error.message,true)}}
 form.addEventListener('submit',async event=>{
   event.preventDefault();
   const button=document.querySelector('#upload-button');
@@ -62,12 +76,15 @@ form.addEventListener('submit',async event=>{
     if(preview)dataToSend.set('preview',preview,'preview.jpg');
     message(status,'등록 중…');
     const uploadStart=performance.now();
-    const data=await api('/api/notices',{method:'POST',body:dataToSend});
+    await directUploadConfig;
+    const data=directUploadEnabled
+      ?await directUpload(dataToSend.get('file'),preview,dataToSend.get('studentName'))
+      :await api('/api/notices',{method:'POST',body:dataToSend});
     const uploadMs=performance.now()-uploadStart;
     const uploadSeconds=(uploadMs/1000).toFixed(1);
     showUrl(data.url,data.studentName);
     message(status,(preview?'열람용 이미지를 최적화해 등록했습니다. ':'원본으로 등록했습니다. ')+
-      '이미지 준비 '+prepareSeconds+'초 · 전송·등록 '+uploadSeconds+'초'+timingDetail(data.serverTiming,uploadMs)+
+      '이미지 준비 '+prepareSeconds+'초 · 전송·등록 '+uploadSeconds+'초'+(directUploadEnabled?' (R2 직접 업로드)':timingDetail(data.serverTiming,uploadMs))+
       '. URL을 보내기 전에 파일과 수신자를 확인하세요.');
     form.reset();
     await refresh();

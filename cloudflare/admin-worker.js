@@ -1,6 +1,7 @@
 import { linkLifetimeMs } from './link-store.js';
 import { importDerivationKey, issueAdminLink, registerAdminNotice, restoreAdminToken, revokeAdminLink } from './admin-links.js';
 import { adminPage } from './admin-page.js';
+import { beginDirectUpload, completeDirectUpload } from './direct-upload.js';
 
 const headers = {
   'Cache-Control': 'private, no-store',
@@ -31,6 +32,10 @@ function linkUrl(env, token) {
   return new URL(`/n/${token}`, base).href;
 }
 
+function directUploadReady(env) {
+  return /^[a-z0-9]{32}$/.test(env.R2_ACCOUNT_ID || '') && Boolean(env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY);
+}
+
 export async function handleAdminRequest(request, env, context, now = Date.now()) {
   // Access must protect the whole Worker. This check also keeps a deployment
   // without an Access application closed. Do not add a Static Assets binding:
@@ -39,11 +44,13 @@ export async function handleAdminRequest(request, env, context, now = Date.now()
   const url = new URL(request.url);
   const path = url.pathname;
   if (request.method === 'GET' && path === '/') {
+    const r2Origin = directUploadReady(env) ? ` https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : '';
     return new Response(adminPage, {
       headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8',
-        'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" },
+        'Content-Security-Policy': `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'${r2Origin}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'` },
     });
   }
+  if (request.method === 'GET' && path === '/api/upload-config') return json({ direct: directUploadReady(env) });
   if (request.method === 'GET' && path === '/api/notices') {
     const key = await importDerivationKey(env.LINK_DERIVATION_KEY);
     const { results } = await env.DB.prepare(`
@@ -65,6 +72,20 @@ export async function handleAdminRequest(request, env, context, now = Date.now()
   }
   if (request.method !== 'POST') return json({ error: '찾을 수 없습니다.' }, 404);
   if (request.headers.get('Origin') !== url.origin) return json({ error: '잘못된 요청 출처입니다.' }, 403);
+  if (path === '/api/uploads') {
+    if (!directUploadReady(env)) return json({ error: '직접 업로드가 아직 설정되지 않았습니다.' }, 503);
+    if (!request.headers.get('Content-Type')?.startsWith('application/json') || Number(request.headers.get('Content-Length')) > 4096) {
+      return json({ error: '요청 형식이 올바르지 않습니다.' }, 400);
+    }
+    const data = await beginDirectUpload(env.DB, env, await request.json(), now);
+    return data.error ? json({ error: data.error }, data.status) : json(data, 201);
+  }
+  const completion = path.match(/^\/api\/uploads\/([0-9a-f-]{36})\/complete$/);
+  if (completion) {
+    const data = await completeDirectUpload(env.DB, env.NOTICES, env, completion[1], now);
+    return data.error ? json({ error: data.error }, data.status)
+      : json({ id: data.id, studentName: data.studentName, url: linkUrl(env, data.token), expiresAt: data.expiresAt }, 201);
+  }
   if (path === '/api/notices') {
     const startedAt = performance.now();
     const key = await importDerivationKey(env.LINK_DERIVATION_KEY);

@@ -22,6 +22,7 @@ function setup() {
   });
   const env = {
     PUBLIC_NOTICE_BASE_URL: 'https://parent.example.workers.dev',
+    LINK_DERIVATION_KEY: Buffer.alloc(32, 7).toString('base64'),
     DB: {
       prepare: (sql) => ({ bind: (...args) => bind(sql, args) }),
       batch: async (statements) => {
@@ -32,7 +33,14 @@ function setup() {
     },
     NOTICES: { put: async (key, bytes) => objects.set(key, bytes), delete: async (key) => objects.delete(key) },
   };
-  return { env, objects, close: () => sqlite.close() };
+  return {
+    env, objects,
+    storedMetadata: () => JSON.stringify({
+      notices: sqlite.prepare('SELECT * FROM notices').all(),
+      links: sqlite.prepare('SELECT * FROM links').all(),
+    }),
+    close: () => sqlite.close(),
+  };
 }
 
 const request = (path, options) => new Request(base + path, options);
@@ -54,8 +62,8 @@ test('admin Worker denies every route without Cloudflare Access context', async 
   } finally { close(); }
 });
 
-test('each student upload makes an isolated 30-day link; revoke and reissue work', async () => {
-  const { env, objects, close } = setup();
+test('student URLs remain available in the admin list until revoked or expired', async () => {
+  const { env, objects, storedMetadata, close } = setup();
   try {
     const urls = [];
     for (const name of ['가상 학생 A', '가상 학생 B', '가상 학생 C']) {
@@ -73,7 +81,8 @@ test('each student upload makes an isolated 30-day link; revoke and reissue work
     assert.equal(objects.size, 3);
     const listed = await (await handleAdminRequest(request('/api/notices'), env, access, now)).json();
     assert.deepEqual(new Set(listed.notices.map((n) => n.studentName)), new Set(['가상 학생 A', '가상 학생 B', '가상 학생 C']));
-    assert.equal(JSON.stringify(listed).includes('/n/'), false);
+    assert.deepEqual(new Set(listed.notices.map((n) => n.url)), new Set(urls));
+    assert.ok(urls.every((url) => !storedMetadata().includes(url.split('/').at(-1))));
     const [first, second] = urls.map((url) => url.split('/').at(-1));
     const firstNotice = await resolveLink(env.DB, first, now);
     const secondNotice = await resolveLink(env.DB, second, now);
@@ -81,9 +90,14 @@ test('each student upload makes an isolated 30-day link; revoke and reissue work
     assert.equal((await handleAdminRequest(request(`/api/notices/${firstNotice.id}/revoke`, { method: 'POST', headers: { Origin: base } }), env, access, now)).status, 200);
     assert.equal(await resolveLink(env.DB, first, now), null);
     assert.ok(await resolveLink(env.DB, second, now));
+    const afterRevoke = await (await handleAdminRequest(request('/api/notices'), env, access, now)).json();
+    assert.equal(afterRevoke.notices.find((item) => item.id === firstNotice.id).url, null);
     const reissued = await (await handleAdminRequest(request(`/api/notices/${firstNotice.id}/reissue`, { method: 'POST', headers: { Origin: base } }), env, access, now + 1000)).json();
     assert.ok(await resolveLink(env.DB, reissued.url.split('/').at(-1), now + 1000));
     assert.equal(await resolveLink(env.DB, reissued.url.split('/').at(-1), now + linkLifetimeMs), null);
+    const afterReissue = await (await handleAdminRequest(request('/api/notices'), env, access, now + 1000)).json();
+    assert.equal(afterReissue.notices.find((item) => item.id === firstNotice.id).url, reissued.url);
+    assert.deepEqual((await (await handleAdminRequest(request('/api/notices'), env, access, now + linkLifetimeMs)).json()).notices, []);
   } finally { close(); }
 });
 

@@ -5,6 +5,7 @@
   "compatibility_date": "2026-11-13",
   "workers_dev": true,
   "observability": { "enabled": false },
+  "secrets": { "required": ["LINK_DERIVATION_KEY"] },
   "vars": {
     "PUBLIC_NOTICE_BASE_URL": "https://miraenow-notices.leeeus99.workers.dev"
   },

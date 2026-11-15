@@ -1,4 +1,5 @@
-import { issueLink, linkLifetimeMs, revokeLink } from './link-store.js';
+import { linkLifetimeMs } from './link-store.js';
+import { importDerivationKey, issueAdminLink, restoreAdminToken, revokeAdminLink } from './admin-links.js';
 import { adminPage } from './admin-page.js';
 
 const headers = {
@@ -43,17 +44,25 @@ export async function handleAdminRequest(request, env, context, now = Date.now()
     });
   }
   if (request.method === 'GET' && path === '/api/notices') {
+    const key = await importDerivationKey(env.LINK_DERIVATION_KEY);
     const { results } = await env.DB.prepare(`
       SELECT n.id, n.student_name AS studentName, n.mime_type AS mimeType,
         n.registered_at AS registeredAt, n.expires_at AS expiresAt,
-        EXISTS(SELECT 1 FROM links l WHERE l.notice_id = n.id AND l.active = 1 AND l.expires_at > ?) AS active
+        n.admin_nonce AS adminNonce,
+        (SELECT l.digest FROM links l WHERE l.notice_id = n.id AND l.active = 1 AND l.expires_at > ?
+          ORDER BY l.issued_at DESC LIMIT 1) AS activeDigest
       FROM notices n WHERE n.expires_at > ? ORDER BY n.registered_at DESC LIMIT 100
     `).bind(now, now).all();
-    return json({ notices: results });
+    const notices = await Promise.all(results.map(async ({ adminNonce, activeDigest, ...notice }) => {
+      const token = await restoreAdminToken(key, notice.id, adminNonce, activeDigest);
+      return { ...notice, active: Boolean(activeDigest), url: token ? linkUrl(env, token) : null };
+    }));
+    return json({ notices });
   }
   if (request.method !== 'POST') return json({ error: '찾을 수 없습니다.' }, 404);
   if (request.headers.get('Origin') !== url.origin) return json({ error: '잘못된 요청 출처입니다.' }, 403);
   if (path === '/api/notices') {
+    const key = await importDerivationKey(env.LINK_DERIVATION_KEY);
     const length = Number(request.headers.get('Content-Length'));
     if (length > maxBytes + 64 * 1024) return json({ error: '파일은 10 MB 이하여야 합니다.' }, 413);
     if (!request.headers.get('Content-Type')?.startsWith('multipart/form-data;')) return json({ error: '파일과 학생 이름을 입력하세요.' }, 400);
@@ -75,7 +84,7 @@ export async function handleAdminRequest(request, env, context, now = Date.now()
     try {
       await env.DB.prepare('INSERT INTO notices (id, object_key, mime_type, student_name, registered_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
         .bind(id, objectKey, file.type, studentName.trim(), now, expiresAt).run();
-      const token = await issueLink(env.DB, id, now);
+      const token = await issueAdminLink(env.DB, key, id, now);
       return json({ id, studentName: studentName.trim(), url: linkUrl(env, token), expiresAt }, 201);
     } catch (error) {
       await env.DB.prepare('DELETE FROM links WHERE notice_id = ?').bind(id).run();
@@ -89,8 +98,9 @@ export async function handleAdminRequest(request, env, context, now = Date.now()
   const notice = await env.DB.prepare('SELECT id, expires_at AS expiresAt FROM notices WHERE id = ? AND expires_at > ?')
     .bind(action[1], now).first();
   if (!notice) return json({ error: '안내장을 찾을 수 없습니다.' }, 404);
-  if (action[2] === 'revoke') return json({ revoked: await revokeLink(env.DB, notice.id) });
-  const token = await issueLink(env.DB, notice.id, now);
+  if (action[2] === 'revoke') return json({ revoked: await revokeAdminLink(env.DB, notice.id) });
+  const key = await importDerivationKey(env.LINK_DERIVATION_KEY);
+  const token = await issueAdminLink(env.DB, key, notice.id, now);
   return json({ url: linkUrl(env, token), expiresAt: notice.expiresAt });
 }
 

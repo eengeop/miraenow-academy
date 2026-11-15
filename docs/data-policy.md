@@ -36,7 +36,7 @@
 
 ## 백업에 관한 제공자 동작
 
-별도 파일 백업을 만들지 않더라도 Cloudflare D1의 Time Travel 복구 이력은 기본으로 활성화되어 있으며 Workers Free에서 최대 7일 전으로 복원할 수 있다. D1에는 안내장 파일 자체나 원본 링크 토큰을 저장하지 않고, 객체 키·형식·만료 시각과 토큰 해시를 저장한다. R2 파일은 앱의 30일 정리 대상이며, 제공자 내부 보존·로그의 상세 범위는 실제 자료를 올리기 전에 확인한다. [Cloudflare D1 Time Travel 안내](https://developers.cloudflare.com/d1/reference/time-travel/)
+별도 파일 백업을 만들지 않더라도 Cloudflare D1의 Time Travel 복구 이력은 기본으로 활성화되어 있으며 Workers Free에서 최대 7일 전으로 복원할 수 있다. D1에는 안내장 파일 자체나 원본 링크 토큰을 저장하지 않고, 객체 키·형식·만료 시각, 토큰 해시와 운영자 URL 재표시용 난수를 저장한다. R2 파일은 앱의 30일 정리 대상이며, 제공자 내부 보존·로그의 상세 범위는 실제 자료를 올리기 전에 확인한다. [Cloudflare D1 Time Travel 안내](https://developers.cloudflare.com/d1/reference/time-travel/)
 
 보유기간이 지나거나 처리 목적이 끝나 불필요해진 개인정보의 파기, 안전조치, 처리 목적과 보유기간을 포함한 처리방침을 운영 단계에서 검토한다. 참고: [개인정보 보호법 제21조](https://law.go.kr/LSW/lsLinkCommonInfo.do?lsJoLnkSeq=1029334977), [제29조](https://www.law.go.kr/LSW/lsLawLinkInfo.do?chrClsCd=010202&lsJoLnkSeq=900079357), [제30조](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1006185717).
 

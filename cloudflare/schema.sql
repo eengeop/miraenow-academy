@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS notices (
   object_key TEXT NOT NULL UNIQUE,
   mime_type TEXT NOT NULL CHECK (mime_type IN ('image/png', 'image/jpeg', 'application/pdf')),
   student_name TEXT,
+  admin_nonce TEXT,
   registered_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL CHECK (expires_at > registered_at AND expires_at <= registered_at + 2592000000)
 );

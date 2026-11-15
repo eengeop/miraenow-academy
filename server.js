@@ -9,6 +9,8 @@ import { makeSamplePdf } from './lib/sample-pdf.js';
 const files = new Map([
   ['/', ['src/index.html', 'text/html; charset=utf-8']],
   ['/styles.css', ['src/styles.css', 'text/css; charset=utf-8']],
+  ['/academy-mark.svg', ['src/academy-mark.svg', 'image/svg+xml']],
+  ['/academy-pattern.svg', ['src/academy-pattern.svg', 'image/svg+xml']],
   ['/sample-notice.svg', ['src/sample-notice.svg', 'image/svg+xml']],
   ['/pdf-viewer.js', ['src/pdf-viewer.js', 'text/javascript; charset=utf-8']],
   ['/vendor/pdf.mjs', ['node_modules/pdfjs-dist/legacy/build/pdf.mjs', 'text/javascript; charset=utf-8']],

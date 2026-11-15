@@ -1,15 +1,26 @@
 :root {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  color: #182737;
-  background: #eef2f2;
+  color: #fff;
+  background: #253862;
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; }
+body { margin: 0; min-height: 100vh; }
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: url('/academy-pattern.svg') repeat;
+  background-size: 480px 480px;
+}
 
 .toolbar {
-  background: #fff;
-  border-bottom: 1px solid #dce4e2;
+  position: relative;
+  z-index: 1;
+  background: #253862;
+  border-bottom: 2px solid #febd17;
 }
 
 .toolbar__inner {
@@ -22,25 +33,21 @@ body { margin: 0; }
   gap: 18px;
 }
 
-.eyebrow {
-  margin: 0 0 4px;
-  color: #477b77;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: .07em;
-  text-transform: uppercase;
-}
+.brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.brand__mark { display: block; width: 54px; height: 61px; flex: none; }
+.brand__copy { min-width: 0; }
+.brand__name { display: block; color: #fff; font-size: 22px; line-height: 1.2; letter-spacing: -.03em; }
 
-h1 { margin: 0; font-size: 20px; line-height: 1.25; }
+h1 { margin: 4px 0 0; color: #febd17; font-size: 14px; font-weight: 600; line-height: 1.25; }
 
 .toolbar__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 button, .download {
   flex: none;
-  border: 1px solid #266d65;
+  border: 1px solid #febd17;
   border-radius: 10px;
-  background: #fff;
-  color: #1a625a;
+  background: #febd17;
+  color: #253862;
   font: inherit;
   font-size: 13px;
   font-weight: 700;
@@ -52,10 +59,10 @@ button, .download {
   align-items: center;
 }
 
-button:focus-visible, .download:focus-visible { outline: 3px solid #70b7aa; outline-offset: 2px; }
+button:focus-visible, .download:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
 
-main { max-width: 760px; margin: 0 auto; padding: 16px 12px 36px; }
-.notice, .help { margin: 0 6px 13px; color: #52646e; font-size: 13px; line-height: 1.5; }
+main { position: relative; z-index: 1; max-width: 760px; margin: 0 auto; padding: 20px 12px 36px; }
+.notice, .help { margin: 0 6px 13px; color: #fff; font-size: 13px; line-height: 1.5; }
 .help { margin-top: 14px; }
 
 .image-viewport {
@@ -63,7 +70,7 @@ main { max-width: 760px; margin: 0 auto; padding: 16px 12px 36px; }
   overflow-x: auto;
   overscroll-behavior-inline: contain;
   background: #fff;
-  box-shadow: 0 4px 24px #1a3d3914;
+  box-shadow: 0 12px 36px #101d3a66;
 }
 
 .notice-image {
@@ -74,12 +81,12 @@ main { max-width: 760px; margin: 0 auto; padding: 16px 12px 36px; }
 }
 
 .pdf-pages { display: grid; gap: 16px; width: 100%; }
-.pdf-page { display: block; width: 100%; height: auto; background: #fff; box-shadow: 0 4px 24px #1a3d3914; }
+.pdf-page { display: block; width: 100%; height: auto; background: #fff; box-shadow: 0 12px 36px #101d3a66; }
 
 @media (max-width: 400px) {
   .toolbar__inner { padding: 15px 14px; flex-wrap: wrap; }
-  h1 { font-size: 18px; }
-  .eyebrow { font-size: 10px; }
-  main { padding: 12px 0 30px; }
-  .notice, .help { margin-left: 14px; margin-right: 14px; }
+  .brand__mark { width: 44px; height: 50px; }
+  .brand__name { font-size: 20px; }
+  main { padding: 12px 12px 30px; }
+  .notice, .help { margin-left: 6px; margin-right: 6px; }
 }

@@ -1,6 +1,6 @@
 # Vercel 가상 자료 데모
 
-이 배포는 개인 포트폴리오용 **가상 안내장 화면**만 공개합니다. `npm run build`가 만드는 `dist/`의 `index.html`, `styles.css`, `sample-notice.svg`만 제공됩니다. 온라인 데모에는 학생별 무작위 링크, PDF 뷰어, 안내장 등록·만료·다운로드 서버 기능이 없습니다. 이 기능들은 현재 로컬 서버에서만 동작합니다.
+이 배포는 개인 포트폴리오용 **가상 안내장 화면**만 공개합니다. `npm run build`가 만드는 `dist/`의 `index.html`, `styles.css`, `academy-mark.svg`, `academy-pattern.svg`, `sample-notice.svg`만 제공됩니다. 온라인 데모에는 학생별 무작위 링크, PDF 뷰어, 안내장 등록·만료·다운로드 서버 기능이 없습니다. 실제 안내장 기능은 별도 Cloudflare Workers에서 동작합니다.
 
 ## 배포 절차
 

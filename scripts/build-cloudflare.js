@@ -4,7 +4,7 @@ const output = 'cloudflare/dist';
 await rm(output, { recursive: true, force: true });
 await mkdir(`${output}/vendor`, { recursive: true });
 
-for (const name of ['index.html', 'styles.css', 'sample-notice.svg', 'pdf.html', 'pdf-viewer.js']) {
+for (const name of ['index.html', 'styles.css', 'academy-mark.svg', 'academy-pattern.svg', 'sample-notice.svg', 'pdf.html', 'pdf-viewer.js']) {
   await cp(`src/${name}`, `${output}/${name}`);
 }
 for (const name of ['pdf.mjs', 'pdf.worker.mjs']) {

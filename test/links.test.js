@@ -38,7 +38,7 @@ test('two links serve only their own server-held sample image', async () => {
     assert.equal(page.headers.get('cache-control'), 'private, no-store');
     const html = await page.text();
     assert.match(html, new RegExp(`/n/${token}/asset`));
-    assert.match(html, /SVG 저장/);
+    assert.match(html, /이미지 저장/);
 
     const image = await fetch(`${origin}/n/${token}/asset`);
     const svg = await image.text();

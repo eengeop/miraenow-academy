@@ -46,7 +46,7 @@ test('managed PNG expires and only its copy is deleted', async () => {
   const token = await issueLink(id, registryPath, registeredAt, managedRoot);
   const page = await fetch(`${origin}/n/${token}`);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /PNG 저장/);
+  assert.match(await page.text(), /이미지 저장/);
   const download = await fetch(`${origin}/n/${token}/download`);
   assert.equal(download.headers.get('content-disposition'), 'attachment; filename="notice.png"');
   assert.deepEqual(Buffer.from(await download.arrayBuffer()), image);

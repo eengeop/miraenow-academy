@@ -15,6 +15,7 @@ function setup() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(schema);
   const objects = new Map();
+  const calls = { batches: 0 };
   const bind = (sql, args) => ({
     first: async () => sqlite.prepare(sql).get(...args) || null,
     all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
@@ -27,6 +28,7 @@ function setup() {
     DB: {
       prepare: (sql) => ({ bind: (...args) => bind(sql, args) }),
       batch: async (statements) => {
+        calls.batches++;
         sqlite.exec('BEGIN');
         try { const result = statements.map((statement) => statement.execute()); sqlite.exec('COMMIT'); return result; }
         catch (error) { sqlite.exec('ROLLBACK'); throw error; }
@@ -35,7 +37,7 @@ function setup() {
     NOTICES: { put: async (key, bytes) => objects.set(key, bytes), delete: async (key) => objects.delete(key) },
   };
   return {
-    env, objects,
+    env, objects, calls,
     storedMetadata: () => JSON.stringify({
       notices: sqlite.prepare('SELECT * FROM notices').all(),
       links: sqlite.prepare('SELECT * FROM links').all(),
@@ -116,9 +118,35 @@ test('upload rejects cross-origin, invalid bytes and oversized files', async () 
   } finally { close(); }
 });
 
-test('image upload stores a private preview beside the original and rejects malformed previews', async () => {
-  const { env, objects, storedMetadata, close } = setup();
+test('stale admin pages cannot register large images without trying the preview flow', async () => {
+  const { env, objects, close } = setup();
   try {
+    const form = new FormData();
+    form.set('studentName', '가상 학생');
+    form.set('file', new File([png, new Uint8Array(1024 * 1024)], 'large-fictional.png', { type: 'image/png' }));
+    const stale = await handleAdminRequest(request('/api/notices', { method: 'POST', headers: { Origin: base }, body: form }), env, access, now);
+    assert.equal(stale.status, 409);
+    assert.match((await stale.json()).error, /새로고침/);
+    assert.equal(objects.size, 0);
+    form.set('uploadVersion', 'preview-v1');
+    const current = await handleAdminRequest(request('/api/notices', { method: 'POST', headers: { Origin: base }, body: form }), env, access, now);
+    assert.equal(current.status, 201);
+    assert.equal(objects.size, 1);
+  } finally { close(); }
+});
+
+test('image upload stores a private preview beside the original and rejects malformed previews', async () => {
+  const { env, objects, calls, storedMetadata, close } = setup();
+  try {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    env.NOTICES.put = async (key, bytes) => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      objects.set(key, bytes);
+      inFlight--;
+    };
     const form = new FormData();
     form.set('studentName', '가상 학생');
     form.set('file', new File([png], 'fictional.png', { type: 'image/png' }));
@@ -132,6 +160,8 @@ test('image upload stores a private preview beside the original and rejects malf
     assert.deepEqual(objects.get(notice.objectKey), png);
     assert.deepEqual(objects.get(notice.previewKey), jpeg);
     assert.ok(storedMetadata().includes(notice.previewKey));
+    assert.equal(maxInFlight, 2);
+    assert.equal(calls.batches, 1);
 
     form.set('preview', new File(['bad'], 'bad.jpg', { type: 'image/jpeg' }));
     assert.equal((await handleAdminRequest(request('/api/notices', { method: 'POST', headers: { Origin: base }, body: form }), env, access, now)).status, 400);

@@ -45,12 +45,18 @@ form.addEventListener('submit',async event=>{
   message(status,'열람용 이미지 준비 중…');
   try{
     const dataToSend=new FormData(form);
+    dataToSend.set('uploadVersion','preview-v1');
+    const prepareStart=performance.now();
     const preview=await makePreview(dataToSend.get('file'));
+    const prepareSeconds=((performance.now()-prepareStart)/1000).toFixed(1);
     if(preview)dataToSend.set('preview',preview,'preview.jpg');
     message(status,'등록 중…');
+    const uploadStart=performance.now();
     const data=await api('/api/notices',{method:'POST',body:dataToSend});
+    const uploadSeconds=((performance.now()-uploadStart)/1000).toFixed(1);
     showUrl(data.url,data.studentName);
-    message(status,(preview?'열람용 이미지를 최적화해 등록했습니다. ':'원본으로 등록했습니다. ')+'URL을 보내기 전에 파일과 수신자를 확인하세요.');
+    message(status,(preview?'열람용 이미지를 최적화해 등록했습니다. ':'원본으로 등록했습니다. ')+
+      '이미지 준비 '+prepareSeconds+'초 · 전송·등록 '+uploadSeconds+'초. URL을 보내기 전에 파일과 수신자를 확인하세요.');
     form.reset();
     await refresh();
   }catch(error){message(status,error.message,true)}finally{button.disabled=false}

@@ -1,5 +1,5 @@
 import { linkLifetimeMs } from './link-store.js';
-import { importDerivationKey, issueAdminLink, restoreAdminToken, revokeAdminLink } from './admin-links.js';
+import { importDerivationKey, issueAdminLink, registerAdminNotice, restoreAdminToken, revokeAdminLink } from './admin-links.js';
 import { adminPage } from './admin-page.js';
 
 const headers = {
@@ -74,11 +74,15 @@ export async function handleAdminRequest(request, env, context, now = Date.now()
     const studentName = form.get('studentName');
     const file = form.get('file');
     const preview = form.get('preview');
+    const uploadVersion = form.get('uploadVersion');
     if (typeof studentName !== 'string' || !studentName.trim() || studentName.trim().length > 80 || /[\u0000-\u001f\u007f]/.test(studentName)) {
       return json({ error: '학생 이름을 1~80자로 입력하세요.' }, 400);
     }
     if (!(file instanceof File) || !types.has(file.type) || !file.size || file.size > maxBytes) {
       return json({ error: '10 MB 이하 PNG, JPG, PDF 파일만 올릴 수 있습니다.' }, 400);
+    }
+    if (file.type.startsWith('image/') && file.size >= 1024 * 1024 && uploadVersion !== 'preview-v1') {
+      return json({ error: '관리 화면을 새로고침한 뒤 다시 등록하세요.' }, 409);
     }
     if (preview !== null && (!(preview instanceof File) || file.type === 'application/pdf'
       || preview.type !== 'image/jpeg' || !preview.size || preview.size > maxPreviewBytes || preview.size >= file.size)) {
@@ -95,11 +99,14 @@ export async function handleAdminRequest(request, env, context, now = Date.now()
     const previewKey = previewBytes ? `notices/${id}-preview.jpg` : null;
     const expiresAt = now + linkLifetimeMs;
     try {
-      await env.NOTICES.put(objectKey, bytes, { httpMetadata: { contentType: file.type } });
-      if (previewBytes) await env.NOTICES.put(previewKey, previewBytes, { httpMetadata: { contentType: 'image/jpeg' } });
-      await env.DB.prepare('INSERT INTO notices (id, object_key, preview_key, mime_type, student_name, registered_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .bind(id, objectKey, previewKey, file.type, studentName.trim(), now, expiresAt).run();
-      const token = await issueAdminLink(env.DB, key, id, now);
+      const uploads = [Promise.resolve().then(() => env.NOTICES.put(objectKey, bytes, { httpMetadata: { contentType: file.type } }))];
+      if (previewBytes) uploads.push(Promise.resolve().then(() => env.NOTICES.put(previewKey, previewBytes, { httpMetadata: { contentType: 'image/jpeg' } })));
+      const results = await Promise.allSettled(uploads);
+      const failed = results.find((result) => result.status === 'rejected');
+      if (failed) throw failed.reason;
+      const token = await registerAdminNotice(env.DB, key, {
+        id, objectKey, previewKey, mimeType: file.type, studentName: studentName.trim(), expiresAt,
+      }, now);
       return json({ id, studentName: studentName.trim(), url: linkUrl(env, token), expiresAt }, 201);
     } catch (error) {
       await env.DB.prepare('DELETE FROM links WHERE notice_id = ?').bind(id).run();

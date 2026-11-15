@@ -28,7 +28,7 @@ for (const [index, record] of records.entries()) {
   const html = await page.text();
   assert.ok(html.includes(`${record.path}/asset`));
   assert.ok(html.includes(`${record.path}/download`));
-  assert.match(html, /academy-logo\.png/);
+  assert.match(html, /academy-mark\.svg/);
   assert.doesNotMatch(html, /Prototype/i);
   assert.equal(html.includes(records[(index + 1) % records.length].path), false);
   if (record.mimeType.startsWith('image/')) {
@@ -57,7 +57,7 @@ assert.equal((await fetch(new URL(`/n/${'A'.repeat(43)}/download`, baseUrl))).st
 assert.equal((await fetch(new URL(`/${records[0].objectKey}`, baseUrl))).status, 404);
 console.log('Unknown notice link: page and asset denied');
 
-for (const path of ['/styles.css', '/academy-logo.png', '/pdf-viewer.js', '/vendor/pdf.mjs', '/vendor/pdf.worker.mjs']) {
+for (const path of ['/styles.css', '/academy-mark.svg', '/academy-pattern.svg', '/pdf-viewer.js', '/vendor/pdf.mjs', '/vendor/pdf.worker.mjs']) {
   assert.equal((await fetch(new URL(path, baseUrl))).status, 200, `${path} static asset`);
 }
 console.log('Mobile image and PDF viewer assets passed');

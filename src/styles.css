@@ -9,14 +9,11 @@ body { margin: 0; min-height: 100vh; }
 body::before {
   content: '';
   position: fixed;
-  inset: -35%;
+  inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: url('/academy-logo.png') repeat;
-  background-size: 150px auto;
-  filter: brightness(0) invert(1);
-  opacity: .08;
-  transform: rotate(-22deg);
+  background: url('/academy-pattern.svg') repeat;
+  background-size: 480px 480px;
 }
 
 .toolbar {
@@ -36,19 +33,12 @@ body::before {
   gap: 18px;
 }
 
-.brand { display: flex; align-items: center; gap: 18px; min-width: 0; }
-.brand__logo {
-  display: block;
-  height: 100px;
-  width: auto;
-  max-width: 42vw;
-  object-fit: contain;
-  padding: 9px;
-  border-radius: 12px;
-  background: #fff;
-}
+.brand { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.brand__mark { display: block; width: 54px; height: 61px; flex: none; }
+.brand__copy { min-width: 0; }
+.brand__name { display: block; color: #fff; font-size: 22px; line-height: 1.2; letter-spacing: -.03em; }
 
-h1 { margin: 0; font-size: 20px; line-height: 1.25; }
+h1 { margin: 4px 0 0; color: #febd17; font-size: 14px; font-weight: 600; line-height: 1.25; }
 
 .toolbar__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
@@ -95,8 +85,8 @@ main { position: relative; z-index: 1; max-width: 760px; margin: 0 auto; padding
 
 @media (max-width: 400px) {
   .toolbar__inner { padding: 15px 14px; flex-wrap: wrap; }
-  h1 { font-size: 18px; }
-  .brand__logo { height: 78px; max-width: 45vw; padding: 6px; }
+  .brand__mark { width: 44px; height: 50px; }
+  .brand__name { font-size: 20px; }
   main { padding: 12px 12px 30px; }
   .notice, .help { margin-left: 6px; margin-right: 6px; }
 }

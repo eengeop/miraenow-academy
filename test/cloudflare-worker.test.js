@@ -76,8 +76,9 @@ test('production Worker hides sample pages and serves only required PDF assets',
   }
   assert.deepEqual(calls.templates, []);
   assert.equal((await worker.fetch(request('/pdf-viewer.js'), env)).status, 200);
-  assert.equal((await worker.fetch(request('/academy-logo.png'), env)).status, 200);
-  assert.deepEqual(calls.templates, ['/pdf-viewer.js', '/academy-logo.png']);
+  assert.equal((await worker.fetch(request('/academy-mark.svg'), env)).status, 200);
+  assert.equal((await worker.fetch(request('/academy-pattern.svg'), env)).status, 200);
+  assert.deepEqual(calls.templates, ['/pdf-viewer.js', '/academy-mark.svg', '/academy-pattern.svg']);
   assert.equal((await worker.fetch(request(`/n/${token}`), env)).status, 200);
 });
 
@@ -116,7 +117,7 @@ test('valid image link serves a mobile viewer pointing to its private image and 
   assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
   assert.match(html, new RegExp(`/n/${token}/asset`));
   assert.match(html, new RegExp(`/n/${token}/download`));
-  assert.match(html, /academy-logo\.png/);
+  assert.match(html, /academy-mark\.svg/);
   assert.doesNotMatch(html, /Prototype/i);
   assert.doesNotMatch(html, /sample-notice\.svg|샘플 안내장|확대 보기/);
   assert.match(html, /이미지 저장/);

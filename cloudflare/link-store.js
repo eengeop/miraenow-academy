@@ -39,7 +39,8 @@ export async function resolveLink(db, token, now = Date.now()) {
   if (!tokenPattern.test(token)) return null;
   const digest = await hashToken(token);
   return await db.prepare(`
-    SELECT notices.id, notices.object_key AS objectKey, notices.mime_type AS mimeType,
+    SELECT notices.id, notices.object_key AS objectKey, notices.preview_key AS previewKey,
+           notices.mime_type AS mimeType,
            notices.expires_at AS noticeExpiresAt
     FROM links JOIN notices ON notices.id = links.notice_id
     WHERE links.digest = ? AND links.active = 1

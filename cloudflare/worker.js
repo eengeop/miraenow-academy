@@ -27,9 +27,12 @@ export async function handleRequest(request, env, now = Date.now()) {
     const notice = await resolveLink(env.DB, route[1], now);
     const extension = extensionByMime[notice?.mimeType];
     if (!extension) return notFound();
-    const object = route[2]
-      ? await env.NOTICES.get(notice.objectKey)
-      : await env.NOTICES.head(notice.objectKey);
+    const usePreview = route[2] !== 'download' && notice.mimeType.startsWith('image/') && Boolean(notice.previewKey);
+    const objectKey = usePreview ? notice.previewKey : notice.objectKey;
+    const readObject = route[2] ? env.NOTICES.get.bind(env.NOTICES) : env.NOTICES.head.bind(env.NOTICES);
+    let object = await readObject(objectKey);
+    const servedPreview = usePreview && Boolean(object);
+    if (!object && usePreview) object = await readObject(notice.objectKey);
     if (!object) return notFound();
 
     const headers = new Headers(privateHeaders);
@@ -60,7 +63,7 @@ export async function handleRequest(request, env, now = Date.now()) {
       return new Response(request.method === 'HEAD' ? null : html, { status: 200, headers });
     }
 
-    headers.set('Content-Type', notice.mimeType);
+    headers.set('Content-Type', servedPreview ? 'image/jpeg' : notice.mimeType);
     if (route[2] === 'download') {
       headers.set('Content-Disposition', `attachment; filename="notice.${extension}"`);
     }

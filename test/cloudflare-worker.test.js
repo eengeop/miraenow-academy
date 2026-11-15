@@ -7,8 +7,10 @@ import worker, { handleRequest } from '../cloudflare/worker.js';
 const now = Date.UTC(2026, 0, 1);
 const token = 'A'.repeat(43);
 const image = new Uint8Array([137, 80, 78, 71]);
+const previewImage = new Uint8Array([255, 216, 255, 217]);
 
-async function bindings({ active = true, file = true, mimeType = 'image/png', body = image } = {}) {
+async function bindings({ active = true, file = true, mimeType = 'image/png', body = image,
+  preview = false, missingPreview = false } = {}) {
   const digest = await hashToken(token);
   const calls = { reads: [], heads: [], templates: [] };
   const env = {
@@ -16,7 +18,7 @@ async function bindings({ active = true, file = true, mimeType = 'image/png', bo
       prepare: () => ({
         bind: (requestedDigest) => ({
           first: async () => active && requestedDigest === digest
-            ? { id: 'fake-a', objectKey: 'private/fake-a.png', mimeType }
+            ? { id: 'fake-a', objectKey: 'private/fake-a.png', previewKey: preview ? 'private/fake-a-preview.jpg' : null, mimeType }
             : null,
         }),
       }),
@@ -24,11 +26,12 @@ async function bindings({ active = true, file = true, mimeType = 'image/png', bo
     NOTICES: {
       get: async (key) => {
         calls.reads.push(key);
-        return file ? { body } : null;
+        if (!file || (missingPreview && key.endsWith('-preview.jpg'))) return null;
+        return { body: key.endsWith('-preview.jpg') ? previewImage : body };
       },
       head: async (key) => {
         calls.heads.push(key);
-        return file ? {} : null;
+        return file && !(missingPreview && key.endsWith('-preview.jpg')) ? {} : null;
       },
     },
     ASSETS: {
@@ -106,6 +109,26 @@ test('Worker returns PDF as PDF and downloads it with a PDF extension', async ()
   assert.deepEqual(new Uint8Array(await view.arrayBuffer()), pdf);
   const download = await handleRequest(request(`/n/${token}/download`), env, now);
   assert.equal(download.headers.get('Content-Disposition'), 'attachment; filename="notice.pdf"');
+});
+
+test('image viewer uses the small preview while download keeps the original, with a missing-preview fallback', async () => {
+  const { env, calls } = await bindings({ preview: true });
+  assert.equal((await handleRequest(request(`/n/${token}`), env, now)).status, 200);
+  assert.deepEqual(calls.heads, ['private/fake-a-preview.jpg']);
+  const view = await handleRequest(request(`/n/${token}/asset`), env, now);
+  assert.equal(view.headers.get('Content-Type'), 'image/jpeg');
+  assert.deepEqual(new Uint8Array(await view.arrayBuffer()), previewImage);
+  const download = await handleRequest(request(`/n/${token}/download`), env, now);
+  assert.equal(download.headers.get('Content-Type'), 'image/png');
+  assert.equal(download.headers.get('Content-Disposition'), 'attachment; filename="notice.png"');
+  assert.deepEqual(new Uint8Array(await download.arrayBuffer()), image);
+  assert.deepEqual(calls.reads, ['private/fake-a-preview.jpg', 'private/fake-a.png']);
+
+  const fallback = await bindings({ preview: true, missingPreview: true });
+  const response = await handleRequest(request(`/n/${token}/asset`), fallback.env, now);
+  assert.equal(response.headers.get('Content-Type'), 'image/png');
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()), image);
+  assert.deepEqual(fallback.calls.reads, ['private/fake-a-preview.jpg', 'private/fake-a.png']);
 });
 
 test('valid image link serves a mobile viewer pointing to its private image and download', async () => {

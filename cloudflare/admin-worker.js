@@ -9,6 +9,7 @@ const headers = {
   'X-Robots-Tag': 'noindex, nofollow, noarchive',
 };
 const maxBytes = 10 * 1024 * 1024;
+const maxPreviewBytes = 3 * 1024 * 1024;
 const types = new Map([['image/png', 'png'], ['image/jpeg', 'jpg'], ['application/pdf', 'pdf']]);
 
 function json(data, status = 200) {
@@ -67,31 +68,43 @@ export async function handleAdminRequest(request, env, context, now = Date.now()
   if (path === '/api/notices') {
     const key = await importDerivationKey(env.LINK_DERIVATION_KEY);
     const length = Number(request.headers.get('Content-Length'));
-    if (length > maxBytes + 64 * 1024) return json({ error: '파일은 10 MB 이하여야 합니다.' }, 413);
+    if (length > maxBytes + maxPreviewBytes + 64 * 1024) return json({ error: '업로드 용량이 너무 큽니다.' }, 413);
     if (!request.headers.get('Content-Type')?.startsWith('multipart/form-data;')) return json({ error: '파일과 학생 이름을 입력하세요.' }, 400);
     const form = await request.formData();
     const studentName = form.get('studentName');
     const file = form.get('file');
+    const preview = form.get('preview');
     if (typeof studentName !== 'string' || !studentName.trim() || studentName.trim().length > 80 || /[\u0000-\u001f\u007f]/.test(studentName)) {
       return json({ error: '학생 이름을 1~80자로 입력하세요.' }, 400);
     }
     if (!(file instanceof File) || !types.has(file.type) || !file.size || file.size > maxBytes) {
       return json({ error: '10 MB 이하 PNG, JPG, PDF 파일만 올릴 수 있습니다.' }, 400);
     }
+    if (preview !== null && (!(preview instanceof File) || file.type === 'application/pdf'
+      || preview.type !== 'image/jpeg' || !preview.size || preview.size > maxPreviewBytes || preview.size >= file.size)) {
+      return json({ error: '열람용 이미지 형식이나 크기가 올바르지 않습니다.' }, 400);
+    }
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (!validFile(bytes, file.type)) return json({ error: '파일 내용과 형식이 일치하지 않습니다.' }, 400);
+    const previewBytes = preview === null ? null : new Uint8Array(await preview.arrayBuffer());
+    if (previewBytes && !validFile(previewBytes, 'image/jpeg')) {
+      return json({ error: '열람용 이미지 형식이나 크기가 올바르지 않습니다.' }, 400);
+    }
     const id = crypto.randomUUID();
     const objectKey = `notices/${id}.${types.get(file.type)}`;
+    const previewKey = previewBytes ? `notices/${id}-preview.jpg` : null;
     const expiresAt = now + linkLifetimeMs;
-    await env.NOTICES.put(objectKey, bytes, { httpMetadata: { contentType: file.type } });
     try {
-      await env.DB.prepare('INSERT INTO notices (id, object_key, mime_type, student_name, registered_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .bind(id, objectKey, file.type, studentName.trim(), now, expiresAt).run();
+      await env.NOTICES.put(objectKey, bytes, { httpMetadata: { contentType: file.type } });
+      if (previewBytes) await env.NOTICES.put(previewKey, previewBytes, { httpMetadata: { contentType: 'image/jpeg' } });
+      await env.DB.prepare('INSERT INTO notices (id, object_key, preview_key, mime_type, student_name, registered_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .bind(id, objectKey, previewKey, file.type, studentName.trim(), now, expiresAt).run();
       const token = await issueAdminLink(env.DB, key, id, now);
       return json({ id, studentName: studentName.trim(), url: linkUrl(env, token), expiresAt }, 201);
     } catch (error) {
       await env.DB.prepare('DELETE FROM links WHERE notice_id = ?').bind(id).run();
       await env.DB.prepare('DELETE FROM notices WHERE id = ?').bind(id).run();
+      if (previewKey) await env.NOTICES.delete(previewKey);
       await env.NOTICES.delete(objectKey);
       throw error;
     }

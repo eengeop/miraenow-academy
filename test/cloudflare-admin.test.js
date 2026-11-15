@@ -8,6 +8,7 @@ import { resolveLink, linkLifetimeMs } from '../cloudflare/link-store.js';
 const now = Date.UTC(2026, 10, 15);
 const base = 'https://admin.example.workers.dev';
 const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0]);
+const jpeg = Uint8Array.from([255, 216, 255, 217]);
 const schema = await readFile(new URL('../cloudflare/schema.sql', import.meta.url), 'utf8');
 
 function setup() {
@@ -112,5 +113,46 @@ test('upload rejects cross-origin, invalid bytes and oversized files', async () 
     assert.equal((await handleAdminRequest(request('/api/notices', { method: 'POST', body: form, headers: { Origin: 'https://other.example' } }), env, access, now)).status, 403);
     assert.equal((await handleAdminRequest(request('/api/notices', { method: 'POST', body: form, headers: { Origin: base } }), env, access, now)).status, 400);
     assert.equal(objects.size, 0);
+  } finally { close(); }
+});
+
+test('image upload stores a private preview beside the original and rejects malformed previews', async () => {
+  const { env, objects, storedMetadata, close } = setup();
+  try {
+    const form = new FormData();
+    form.set('studentName', '가상 학생');
+    form.set('file', new File([png], 'fictional.png', { type: 'image/png' }));
+    form.set('preview', new File([jpeg], 'preview.jpg', { type: 'image/jpeg' }));
+    const response = await handleAdminRequest(request('/api/notices', { method: 'POST', headers: { Origin: base }, body: form }), env, access, now);
+    assert.equal(response.status, 201);
+    const { url } = await response.json();
+    const notice = await resolveLink(env.DB, url.split('/').at(-1), now);
+    assert.equal(notice.mimeType, 'image/png');
+    assert.match(notice.previewKey, /-preview\.jpg$/);
+    assert.deepEqual(objects.get(notice.objectKey), png);
+    assert.deepEqual(objects.get(notice.previewKey), jpeg);
+    assert.ok(storedMetadata().includes(notice.previewKey));
+
+    form.set('preview', new File(['bad'], 'bad.jpg', { type: 'image/jpeg' }));
+    assert.equal((await handleAdminRequest(request('/api/notices', { method: 'POST', headers: { Origin: base }, body: form }), env, access, now)).status, 400);
+    assert.equal(objects.size, 2);
+  } finally { close(); }
+});
+
+test('failed preview upload removes the original and does not create a link', async () => {
+  const { env, objects, storedMetadata, close } = setup();
+  try {
+    const put = env.NOTICES.put;
+    env.NOTICES.put = async (key, bytes) => {
+      if (key.endsWith('-preview.jpg')) throw new Error('R2 unavailable');
+      return put(key, bytes);
+    };
+    const form = new FormData();
+    form.set('studentName', '가상 학생');
+    form.set('file', new File([png], 'fictional.png', { type: 'image/png' }));
+    form.set('preview', new File([jpeg], 'preview.jpg', { type: 'image/jpeg' }));
+    await assert.rejects(handleAdminRequest(request('/api/notices', { method: 'POST', headers: { Origin: base }, body: form }), env, access, now), /R2 unavailable/);
+    assert.equal(objects.size, 0);
+    assert.match(storedMetadata(), /"notices":\[\],"links":\[\]/);
   } finally { close(); }
 });

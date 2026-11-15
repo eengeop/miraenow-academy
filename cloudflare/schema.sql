@@ -1,6 +1,7 @@
 CREATE TABLE IF NOT EXISTS notices (
   id TEXT PRIMARY KEY,
   object_key TEXT NOT NULL UNIQUE,
+  preview_key TEXT UNIQUE,
   mime_type TEXT NOT NULL CHECK (mime_type IN ('image/png', 'image/jpeg', 'application/pdf')),
   student_name TEXT,
   admin_nonce TEXT,

@@ -33,6 +33,23 @@ export async function issueAdminLink(db, key, noticeId, now = Date.now()) {
   return token;
 }
 
+export async function registerAdminNotice(db, key, notice, now = Date.now()) {
+  const nonce = encode(crypto.getRandomValues(new Uint8Array(16)));
+  const token = await deriveAdminToken(key, notice.id, nonce);
+  const digest = await hashToken(token);
+  const expiresAt = Math.min(now + linkLifetimeMs, notice.expiresAt);
+  await db.batch([
+    db.prepare(`INSERT INTO notices
+      (id, object_key, preview_key, mime_type, student_name, admin_nonce, registered_at, expires_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).bind(
+      notice.id, notice.objectKey, notice.previewKey, notice.mimeType, notice.studentName, nonce, now, notice.expiresAt,
+    ),
+    db.prepare('INSERT INTO links (digest, notice_id, active, issued_at, expires_at) VALUES (?, ?, 1, ?, ?)')
+      .bind(digest, notice.id, now, expiresAt),
+  ]);
+  return token;
+}
+
 export async function revokeAdminLink(db, noticeId) {
   const results = await db.batch([
     db.prepare('UPDATE links SET active = 0 WHERE notice_id = ? AND active = 1').bind(noticeId),

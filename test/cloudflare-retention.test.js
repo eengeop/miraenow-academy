@@ -13,7 +13,7 @@ function fixtures({ deleteFails = false } = {}) {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec('PRAGMA foreign_keys = ON');
   sqlite.exec(schema);
-  const objects = new Set(['private/expired.png', 'private/current.pdf']);
+  const objects = new Set(['private/expired.png', 'private/expired-preview.jpg', 'private/current.pdf']);
   const deleted = [];
   const bind = (sql, args) => ({
     all: async () => ({ results: sqlite.prepare(sql).all(...args) }),
@@ -45,6 +45,7 @@ function fixtures({ deleteFails = false } = {}) {
     'INSERT INTO notices (id, object_key, mime_type, registered_at, expires_at) VALUES (?, ?, ?, ?, ?)',
   );
   insertNotice.run('expired', 'private/expired.png', 'image/png', now - 30 * day, now);
+  sqlite.prepare('UPDATE notices SET preview_key = ? WHERE id = ?').run('private/expired-preview.jpg', 'expired');
   insertNotice.run('current', 'private/current.pdf', 'application/pdf', now - 29 * day, now + day);
   sqlite.prepare(
     'INSERT INTO links (digest, notice_id, active, issued_at, expires_at) VALUES (?, ?, 1, ?, ?)',
@@ -65,7 +66,7 @@ test('scheduled retention deletes only expired managed copies and their D1 rows'
       waitUntil: (promise) => { task = promise; },
     });
     await task;
-    assert.deepEqual(data.deleted, ['private/expired.png']);
+    assert.deepEqual(data.deleted, ['private/expired-preview.jpg', 'private/expired.png']);
     assert.deepEqual([...data.objects], ['private/current.pdf']);
     assert.deepEqual(data.noticeIds(), ['current']);
     assert.deepEqual(data.linkIds(), []);

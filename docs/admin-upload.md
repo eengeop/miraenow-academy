@@ -6,11 +6,19 @@ URL 원문은 D1에 저장하지 않는다. D1에는 링크 해시와 안내장�
 
 운영자는 URL을 복사하기 전에 파일 내용과 학부모 수신자를 대조하고 직접 전달한다. 오발송 후 기존 파일의 새 URL이 필요하면 올바른 수신자를 확인한 뒤 해당 항목의 `새 URL 발급`을 누른다. 이 동작은 이전 링크를 즉시 폐기하고 새 링크를 만든다. 링크만 폐기하면 해당 항목이 목록에서 사라져 화면에서 다시 발급할 수 없다. 서버 복사본과 링크는 등록일부터 30일 후 열람 차단되고 기존 예약 작업에서 삭제된다. PC 원본은 운영자가 필요한 시점에 직접 삭제한다.
 
+큰 PNG·JPG를 등록할 때 관리 화면이 가로 최대 2000px, 최대 1600만 화소의 JPG 열람본을 만들 수 있다. 원본보다 충분히 작게 만들어진 경우에만 원본과 함께 비공개 R2에 저장한다. 학부모 화면은 열람본을 사용하고 `이미지 저장`은 원본을 제공한다. 변환이 불가능하거나 기존에 등록한 안내장은 원본을 그대로 표시한다. 열람본도 같은 링크 검증과 30일 만료·예약 삭제를 적용한다. 기존 안내장에 이 기능을 적용하려면 파일을 새로 등록하고 이전 링크를 폐기해야 한다.
+
+등록 완료 메시지는 이미지 준비와 전송·등록에 걸린 시간을 각각 표시한다. 1 MB 이상 사진은 오래 열어 둔 관리 탭으로 등록하지 않도록 이전 화면 요청을 거부하고 새로고침을 안내한다. 서버는 원본·열람본을 함께 저장하고 안내장·링크를 한 번의 D1 배치로 등록한다. 원본 파일을 그대로 다운로드할 수 있게 보관하는 동안 원본 바이트의 업로드 시간은 필요하다.
+
+등록 지연을 확인할 때 관리 화면은 요청 수신, 파일 확인, R2 저장, URL 발급, 기타 전송 시간을 초 단위로 보여 준다. 이 값은 브라우저와 Worker에서 계산하며 학생 이름·URL·파일 내용을 로그에 기록하지 않는다. `기타 전송`에는 브라우저와 Worker 사이의 연결·응답 시간이 포함되므로 순수 업로드 대역폭과 동일한 값은 아니다.
+
 ## 배포 순서
 
-1. `cloudflare/migrations/001_student_name.sql`과 `002_admin_nonce.sql`을 **운영 후보 D1에 순서대로 한 번만** 적용한다. 새 D1은 `cloudflare/schema.sql`로 생성한다. 기존 D1에 `schema.sql`을 재적용해도 새 열은 생기지 않는다.
+1. `cloudflare/migrations/001_student_name.sql`, `002_admin_nonce.sql`, `003_preview_key.sql`을 **운영 후보 D1에 순서대로 한 번만** 적용한다. 새 D1은 `cloudflare/schema.sql`로 생성한다. 기존 D1에 `schema.sql`을 재적용해도 새 열은 생기지 않는다.
 2. Cloudflare Access에서 `miraenow-admin` Worker 전체를 보호하는 self-hosted 앱과 계정 소유자만 허용하는 정책을 설정한다. 학부모 뷰어 Worker에는 이 정책을 적용하지 않는다.
 3. 32바이트 비밀값을 생성해 `wrangler secret put LINK_DERIVATION_KEY --config wrangler.admin.jsonc`로 Worker Secret에 보관한 뒤 `wrangler deploy --config wrangler.admin.jsonc`로 배포한다. 비밀값을 Git·문서·로그에 넣지 않는다. 이 Worker에는 Static Assets 바인딩을 추가하지 않는다. 바인딩이 있으면 `context.access`가 Worker로 전달되지 않는다. [Cloudflare Secret 문서](https://developers.cloudflare.com/workers/configuration/secrets/)
 4. 인증 없는 접속이 거부되는지 확인한 다음, 가상 자료로 업로드→URL 발급→열람→폐기·재발급을 검증한다. 실제 학생 자료는 운영 절차를 최종 확인하기 전까지 업로드하지 않는다.
 
 Access 애플리케이션이 아직 없으면 모든 경로가 403을 반환한다. 2026-11-15 운영자 Worker에 Access를 적용한 뒤 가상 PNG를 웹에서 등록하고 부모 링크의 이미지 표시와 모바일 폭을 확인했다. 첫 링크 폐기 후 열람은 차단됐고, 재발급 링크는 다시 열렸다. 시험용 링크와 R2 파일·D1 기록은 검증 후 정리했다. 로컬 테스트에서는 가상 학생 3명의 링크 분리와 30일 만료를 확인했다. 공개 부모 링크는 별도 `miraenow-notices` Worker에서 동작한다. [Cloudflare Workers Access 문서](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
+
+2026-11-15 데모와 운영 후보 D1에 `003_preview_key.sql`을 적용했다. 가상 데모에서 열람용 JPG와 다운로드용 PNG의 응답 형식·바이트를 각각 확인하고 시험 링크와 두 R2 객체를 삭제했다. 운영 후보의 관리 Worker는 미인증 요청을 Access 로그인으로 전환했다. 새 등록 화면의 실제 브라우저 이미지 변환과 모바일 글자 선명도는 가상 PNG로 추가 확인해야 한다.

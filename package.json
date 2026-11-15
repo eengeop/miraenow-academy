@@ -22,6 +22,7 @@
     "node": ">=24"
   },
   "dependencies": {
+    "aws4fetch": "1.0.20",
     "pdfjs-dist": "6.5.438"
   },
   "devDependencies": {

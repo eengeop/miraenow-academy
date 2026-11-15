@@ -16,6 +16,19 @@ export const adminPage = `<!doctype html>
 const form=document.querySelector('#upload-form'),status=document.querySelector('#upload-status'),result=document.querySelector('#result'),list=document.querySelector('#notices');
 function message(target,value,isError=false){target.textContent=value;target.classList.toggle('error',isError)}
 async function api(path,options){const response=await fetch(path,{cache:'no-store',...options});const body=await response.json();if(!response.ok)throw Error(body.error||'요청에 실패했습니다.');return {...body,serverTiming:response.headers.get('Server-Timing')}}
+let directUploadEnabled=false;
+api('/api/upload-config').then(config=>{directUploadEnabled=config.direct}).catch(()=>{});
+async function directUpload(file,preview,studentName){
+  const session=await api('/api/uploads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({studentName,mimeType:file.type,size:file.size,previewSize:preview?.size||null})});
+  async function put(target,blob){
+    const response=await fetch(target.url,{method:'PUT',headers:target.headers,body:blob,credentials:'omit',referrerPolicy:'no-referrer'});
+    if(!response.ok)throw Error('R2 파일 전송에 실패했습니다 ('+response.status+'). 잠시 후 다시 시도하세요.');
+  }
+  message(status,'원본과 열람용 이미지 전송 중…');
+  await Promise.all([put(session.original,file),preview?put(session.preview,preview):null]);
+  message(status,'파일 확인 및 URL 발급 중…');
+  return api('/api/uploads/'+session.id+'/complete',{method:'POST'});
+}
 function timingDetail(header,totalMs){
   if(!header)return '';
   const phases=Object.fromEntries(header.split(',').map(part=>{const match=part.trim().match(/^(receive|validate|storage|database);dur=([0-9.]+)$/);return match?[match[1],Number(match[2])]:[]} ).filter(pair=>pair.length));
@@ -62,12 +75,14 @@ form.addEventListener('submit',async event=>{
     if(preview)dataToSend.set('preview',preview,'preview.jpg');
     message(status,'등록 중…');
     const uploadStart=performance.now();
-    const data=await api('/api/notices',{method:'POST',body:dataToSend});
+    const data=directUploadEnabled
+      ?await directUpload(dataToSend.get('file'),preview,dataToSend.get('studentName'))
+      :await api('/api/notices',{method:'POST',body:dataToSend});
     const uploadMs=performance.now()-uploadStart;
     const uploadSeconds=(uploadMs/1000).toFixed(1);
     showUrl(data.url,data.studentName);
     message(status,(preview?'열람용 이미지를 최적화해 등록했습니다. ':'원본으로 등록했습니다. ')+
-      '이미지 준비 '+prepareSeconds+'초 · 전송·등록 '+uploadSeconds+'초'+timingDetail(data.serverTiming,uploadMs)+
+      '이미지 준비 '+prepareSeconds+'초 · 전송·등록 '+uploadSeconds+'초'+(directUploadEnabled?' (R2 직접 업로드)':timingDetail(data.serverTiming,uploadMs))+
       '. URL을 보내기 전에 파일과 수신자를 확인하세요.');
     form.reset();
     await refresh();

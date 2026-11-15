@@ -1,5 +1,5 @@
 import { resolveLink } from './link-store.js';
-import { purgeExpiredNotices } from './retention.js';
+import { purgeAbandonedUploads, purgeExpiredNotices } from './retention.js';
 
 const extensionByMime = {
   'image/png': 'png',
@@ -85,6 +85,9 @@ export default {
     return handleRequest(request, env);
   },
   scheduled(event, env, context) {
-    context.waitUntil(purgeExpiredNotices(env.DB, env.NOTICES, event.scheduledTime));
+    context.waitUntil(Promise.all([
+      purgeExpiredNotices(env.DB, env.NOTICES, event.scheduledTime),
+      purgeAbandonedUploads(env.DB, env.NOTICES, event.scheduledTime),
+    ]));
   },
 };

@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { handleAdminRequest } from '../cloudflare/admin-worker.js';
 import { resolveLink, linkLifetimeMs } from '../cloudflare/link-store.js';
+import { purgeAbandonedUploads } from '../cloudflare/retention.js';
 
 const now = Date.UTC(2026, 10, 15);
 const base = 'https://admin.example.workers.dev';
@@ -34,7 +35,12 @@ function setup() {
         catch (error) { sqlite.exec('ROLLBACK'); throw error; }
       },
     },
-    NOTICES: { put: async (key, bytes) => objects.set(key, bytes), delete: async (key) => objects.delete(key) },
+    NOTICES: {
+      put: async (key, bytes) => objects.set(key, bytes),
+      head: async (key) => objects.has(key) ? { size: objects.get(key).bytes.length, httpMetadata: { contentType: objects.get(key).type } } : null,
+      get: async (key) => objects.has(key) ? { arrayBuffer: async () => objects.get(key).bytes } : null,
+      delete: async (key) => objects.delete(key),
+    },
   };
   return {
     env, objects, calls,
@@ -185,5 +191,69 @@ test('failed preview upload removes the original and does not create a link', as
     await assert.rejects(handleAdminRequest(request('/api/notices', { method: 'POST', headers: { Origin: base }, body: form }), env, access, now), /R2 unavailable/);
     assert.equal(objects.size, 0);
     assert.match(storedMetadata(), /"notices":\[\],"links":\[\]/);
+  } finally { close(); }
+});
+
+test('direct upload signs private create-only PUTs and issues a link only after both objects exist', async () => {
+  const { env, objects, storedMetadata, close } = setup();
+  env.R2_ACCOUNT_ID = 'a'.repeat(32);
+  env.R2_ACCESS_KEY_ID = 'fictional-access-key';
+  env.R2_SECRET_ACCESS_KEY = 'fictional-secret-key';
+  try {
+    const config = await (await handleAdminRequest(request('/api/upload-config'), env, access, now)).json();
+    assert.equal(config.direct, true);
+    const start = await handleAdminRequest(request('/api/uploads', {
+      method: 'POST', headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ studentName: '가상 학생', mimeType: 'image/png', size: png.length, previewSize: jpeg.length }),
+    }), env, access, now);
+    assert.equal(start.status, 201);
+    const session = await start.json();
+    for (const target of [session.original, session.preview]) {
+      const signed = new URL(target.url);
+      assert.equal(signed.searchParams.get('X-Amz-Expires'), '300');
+      assert.match(signed.searchParams.get('X-Amz-SignedHeaders'), /if-none-match/);
+      assert.equal(target.headers['If-None-Match'], '*');
+      assert.equal(signed.host, `${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`);
+    }
+    assert.equal(storedMetadata().includes('가상 학생'), false);
+    const completePath = `/api/uploads/${session.id}/complete`;
+    const completeRequest = () => request(completePath, { method: 'POST', headers: { Origin: base } });
+    assert.equal((await handleAdminRequest(completeRequest(), env, access, now + 1000)).status, 409);
+    assert.equal(JSON.parse(storedMetadata()).notices.length, 0);
+    const originalKey = new URL(session.original.url).pathname.split('/').slice(2).join('/');
+    const previewKey = new URL(session.preview.url).pathname.split('/').slice(2).join('/');
+    objects.set(originalKey, { bytes: png, type: 'image/png' });
+    assert.equal((await handleAdminRequest(completeRequest(), env, access, now + 1000)).status, 409);
+    objects.set(previewKey, { bytes: jpeg, type: 'image/jpeg' });
+    const complete = await handleAdminRequest(completeRequest(), env, access, now + 1000);
+    assert.equal(complete.status, 201);
+    const body = await complete.json();
+    assert.equal(body.studentName, '가상 학생');
+    const notice = await resolveLink(env.DB, body.url.split('/').at(-1), now + 1000);
+    assert.equal(notice.objectKey, originalKey);
+    assert.equal(notice.previewKey, previewKey);
+    assert.equal((await handleAdminRequest(completeRequest(), env, access, now + 1000)).status, 410);
+  } finally { close(); }
+});
+
+test('abandoned direct upload is cleaned without issuing a link', async () => {
+  const { env, objects, close } = setup();
+  env.R2_ACCOUNT_ID = 'a'.repeat(32);
+  env.R2_ACCESS_KEY_ID = 'fictional-access-key';
+  env.R2_SECRET_ACCESS_KEY = 'fictional-secret-key';
+  try {
+    const start = await handleAdminRequest(request('/api/uploads', {
+      method: 'POST', headers: { Origin: base, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ studentName: '가상 학생', mimeType: 'image/png', size: png.length }),
+    }), env, access, now);
+    const session = await start.json();
+    const objectKey = new URL(session.original.url).pathname.split('/').slice(2).join('/');
+    objects.set(objectKey, { bytes: png, type: 'image/png' });
+    assert.equal(await purgeAbandonedUploads(env.DB, env.NOTICES, now + 59 * 60 * 1000), 0);
+    assert.equal(await purgeAbandonedUploads(env.DB, env.NOTICES, now + 66 * 60 * 1000), 1);
+    assert.equal(objects.size, 0);
+    assert.equal((await handleAdminRequest(request(`/api/uploads/${session.id}/complete`, {
+      method: 'POST', headers: { Origin: base },
+    }), env, access, now + 66 * 60 * 1000)).status, 410);
   } finally { close(); }
 });

@@ -33,7 +33,7 @@ export async function issueAdminLink(db, key, noticeId, now = Date.now()) {
   return token;
 }
 
-export async function registerAdminNotice(db, key, notice, now = Date.now()) {
+export async function registerAdminNotice(db, key, notice, now = Date.now(), finalStatement = null) {
   const nonce = encode(crypto.getRandomValues(new Uint8Array(16)));
   const token = await deriveAdminToken(key, notice.id, nonce);
   const digest = await hashToken(token);
@@ -46,6 +46,7 @@ export async function registerAdminNotice(db, key, notice, now = Date.now()) {
     ),
     db.prepare('INSERT INTO links (digest, notice_id, active, issued_at, expires_at) VALUES (?, ?, 1, ?, ?)')
       .bind(digest, notice.id, now, expiresAt),
+    ...(finalStatement ? [finalStatement] : []),
   ]);
   return token;
 }

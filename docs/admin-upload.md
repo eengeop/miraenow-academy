@@ -17,7 +17,7 @@ URL 원문은 D1에 저장하지 않는다. D1에는 링크 해시와 안내장�
 같은 PC에서 5 MB 원본 등록의 `기타 전송`이 38.3초였지만 Cloudflare 업로드 속도 측정은 94.4 Mbps였다. 브라우저→Access 보호 Worker 경로를 우회해 R2에 직접 PUT하는 경로를 준비했다. 실제 환경에서 빠를지는 가상 파일로 재측정해야 한다. 설정 전에는 기존 Worker 업로드 경로가 유지된다.
 
 1. `cloudflare/migrations/004_upload_sessions.sql`을 **운영 후보 D1과 가상 데모 D1에 각각 한 번만** 적용한다. 새 D1은 `schema.sql`을 사용한다. 두 뷰어 Worker의 예약 작업이 이 테이블을 사용하므로 마이그레이션 후 배포한다.
-2. R2 버킷 `miraenow-notices`에 다음 CORS 정책을 설정한다. 버킷 공개 접근은 켜지 않는다.
+2. R2 버킷 `miraenow-notices`에 `cloudflare/cors-production.json` 정책을 설정한다. 버킷 공개 접근은 켜지 않는다.
 
    ```json
    [{"AllowedOrigins":["https://miraenow-admin.leeeus99.workers.dev"],"AllowedMethods":["PUT"],"AllowedHeaders":["Content-Type","If-None-Match"],"MaxAgeSeconds":3600}]
@@ -26,6 +26,8 @@ URL 원문은 D1에 저장하지 않는다. D1에는 링크 해시와 안내장�
 3. 계정 소유자가 이 버킷에 한정된 **Object Read and Write** R2 API 토큰을 만들고 Access Key ID와 Secret Access Key를 안전한 곳에 보관한다. 값을 채팅·Git·PR에 붙여 넣지 않는다. `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`를 관리 Worker Secret으로 설정한다. Access Key가 유출되면 즉시 회수한다. [R2 API 토큰](https://developers.cloudflare.com/r2/api/tokens/)
 4. 관리 Worker와 뷰어 Worker를 이 코드로 배포한다. 뷰어 Worker의 예약 작업이 완료되지 않은 업로드 파일을 만료 후 1시간의 여유를 두고 정리한다. 관리 페이지의 `GET /api/upload-config`가 `direct: true`인지 확인한다.
 5. 가상 PNG로 원본·열람본 업로드, URL 열람, 원본 다운로드 일치, 링크 폐기, 미완료 업로드 정리를 확인한다. 기존 경로와 동일한 파일 크기로 시간을 비교한다. 실제 자료는 이 검증 후 사용한다.
+
+2026-11-16 가상 데모·운영 후보 D1에 004 마이그레이션을 적용했다. 운영 후보 R2의 기존 CORS 정책은 없었고, `cloudflare/cors-production.json`을 적용한 뒤 관리 화면 출처와 PUT·두 요청 헤더만 허용하는 것을 확인했다. R2 API 토큰과 Worker Secret은 아직 만들거나 설정하지 않았으므로 직접 업로드는 활성화되지 않았다.
 
 관리 Worker는 Access와 같은 출처 검증 후 5분짜리 무작위 객체용 PUT URL을 발급한다. 두 URL은 `Content-Type`과 `If-None-Match: *` 헤더를 서명해 새 객체만 만들 수 있다. 원본·열람본의 R2 크기, 형식, 파일 시작 부분을 확인하고 D1에 안내장과 링크를 한 번의 트랜잭션으로 등록한다. 발급된 학부모 URL은 서버가 저장을 확인하기 전에는 존재하지 않는다. 이 경로도 다운로드에는 업로드한 원본을 그대로 제공하고, 서버 복사본·링크는 등록 후 30일에 만료된다. [R2 presigned URL](https://developers.cloudflare.com/r2/api/s3/presigned-urls/), [R2 CORS](https://developers.cloudflare.com/r2/buckets/cors/)
 

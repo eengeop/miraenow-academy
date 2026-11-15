@@ -1,0 +1,12 @@
+{
+  "rules": [
+    {
+      "allowed": {
+        "origins": ["https://miraenow-admin.leeeus99.workers.dev"],
+        "methods": ["PUT"],
+        "headers": ["Content-Type", "If-None-Match"]
+      },
+      "maxAgeSeconds": 3600
+    }
+  ]
+}

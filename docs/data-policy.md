@@ -13,7 +13,7 @@
 | 항목 | 확정한 기준 | 운영 전 확인 |
 | --- | --- | --- |
 | 열람 | 256비트 무작위 링크를 가진 사람은 열람·다운로드 가능. 발급 후 30일 만료, 폐기·재발급 지원. 오발송 시 즉시 폐기하고 수신자를 확인한 뒤 재발급 | 가상 자료로 원격 폐기·재발급을 검증함. 로컬 수신자 대조 기록 절차를 마련했으며 실제 발송 전 사람이 재확인해야 함 |
-| 원본 | `uploads/` 원본은 안내장 등록일부터 30일에 운영자가 직접 삭제. 앱 관리 복사본은 등록일부터 30일 후 열람 차단·정리 | 수동 삭제일 기록과 실행 방법 준비. `uploads/`는 앱이 자동 삭제하지 않음 |
+| 원본 | PC 원본은 운영자가 필요한 시점에 직접 삭제. 서버 복사본과 링크는 등록일부터 30일 후 만료·정리 | 웹 업로드는 PC 원본을 삭제하지 않음 |
 | 백업 | 운영자가 실제 안내장 파일의 별도 백업을 만들지 않음 | Cloudflare 기본 복구 이력과 제공자 내부 보존 범위 확인 |
 | 배포 | Cloudflare Worker·D1·R2는 계정 소유자 한 명만 관리. 추가 멤버나 공유 API 토큰을 만들지 않음 | 현재 멤버·API 토큰·로그 설정과 실제 자료 접근·파기 방법 확인 |
 
@@ -24,7 +24,7 @@
 
 ## 수동 원본 삭제
 
-로컬 등록 명령은 안내장 ID, `uploads/` 원본 경로, 등록일, 삭제 예정일(등록일 + 30일)을 Git 제외 경로 `private/originals.jsonl`에 기록한다. 원본과 관리 복사본의 바이트가 같은지 확인한 다음 사람이 안내장 내용과 비공개 수신자 명단을 대조하고 `npm run recipient-check -- review <안내장-ID>`를 실행한다. 확인 시 입력한 명단 관리 코드, 파일 해시, 확인 시각은 Git 제외 경로 `private/recipient-checks.jsonl`에 기록한다. 이름·전화번호는 관리 코드로 쓰지 않는다. `npm run recipient-check -- status`로 미확인 건과 삭제 예정일을 확인한다. 이 기록은 사람의 대조를 대신하지 않으며, 발송 직전 링크와 수신자를 다시 확인한다. 운영자는 `npm run notices -- originals`로 예정일을 정기적으로 확인하고, 예정일에 원본을 직접 삭제한 뒤 `npm run notices -- confirm-deleted <안내장-ID>`로 완료를 기록한다. 파일이 남아 있으면 확인 명령은 실패한다. 앱의 만료 정리 작업은 `uploads/` 원본을 삭제하지 않는다. 이 기록은 로컬 등록에만 적용되며, Cloudflare 실제 자료 등록·알림 절차는 아직 없다. [실제 안내장 준비 절차](real-notice-runbook.md)
+기존 로컬 등록 명령은 안내장 ID, `uploads/` 원본 경로와 등록일을 Git 제외 경로 `private/originals.jsonl`에 기록한다. 원본과 관리 복사본의 바이트가 같은지 확인한 다음 사람이 안내장 내용과 비공개 수신자 명단을 대조한다. `npm run recipient-check -- status`로 미확인 건을 확인할 수 있다. 운영자는 원하는 시점에 PC 원본을 직접 삭제한다. 기존 로컬 등록 파일은 `npm run notices -- originals`로 미삭제 목록을 보고, 삭제 후 `npm run notices -- confirm-deleted <안내장-ID>`로 기록할 수 있다. 웹 업로드는 PC 파일을 삭제하거나 이 로컬 기록을 변경하지 않는다. 서버 복사본과 링크는 30일 후 만료된다. [실제 안내장 준비 절차](real-notice-runbook.md)
 
 ## 실제 자료 배포 전 확인
 
@@ -32,11 +32,11 @@
 - 계정의 API 토큰·Wrangler 권한과 공개 범위는 실제 자료 등록 전에 비공개로 점검한다. 토큰 값이나 계정별 보안 상태는 공개 문서와 PR에 적지 않는다.
 - Worker·R2의 로그, 분석, 공개 주소 설정을 점검한다. D1 Queries 지표에는 SQL 문자열이 표시될 수 있으므로 원본 토큰과 학생 정보를 SQL 문자열에 넣지 않는다. Cloudflare 문서상 바인딩된 SQL 매개변수는 D1 Queries 지표에 수집되지 않지만, SQL 문자열은 수집된다. 지표와 제공자 내부 보존 범위는 별도 확인한다. [D1 지표 안내](https://developers.cloudflare.com/d1/observability/metrics-analytics/)
 - 가상 만료 PNG로 데모와 운영 후보 환경의 예약 실행 후 D1 행과 R2 객체 삭제를 각각 확인했다.
-- 운영 후보 Worker·D1·R2를 데모와 분리하고 가상 자료의 열람·폐기·삭제를 확인했다. 실제 자료의 비공개 원격 등록 절차와 계정 접근·제공자 보존 범위 확인은 남아 있다. 로컬 수신자 대조·원본 삭제일 기록을 마련했지만 이 확인 전에는 실제 자료를 Cloudflare에 올리지 않는다.
+- 운영 후보 Worker·D1·R2를 데모와 분리하고 가상 자료의 열람·폐기·삭제를 확인했다. 운영자 웹 등록 기능에 Access를 적용했으며 가상 PNG의 원격 등록·열람·폐기·재발급을 검증했다. 실제 학생 자료는 아직 Cloudflare에 올리지 않았다.
 
 ## 백업에 관한 제공자 동작
 
-별도 파일 백업을 만들지 않더라도 Cloudflare D1의 Time Travel 복구 이력은 기본으로 활성화되어 있으며 Workers Free에서 최대 7일 전으로 복원할 수 있다. D1에는 안내장 파일 자체나 원본 링크 토큰을 저장하지 않고, 객체 키·형식·만료 시각과 토큰 해시를 저장한다. R2 파일은 앱의 30일 정리 대상이며, 제공자 내부 보존·로그의 상세 범위는 실제 자료를 올리기 전에 확인한다. [Cloudflare D1 Time Travel 안내](https://developers.cloudflare.com/d1/reference/time-travel/)
+별도 파일 백업을 만들지 않더라도 Cloudflare D1의 Time Travel 복구 이력은 기본으로 활성화되어 있으며 Workers Free에서 최대 7일 전으로 복원할 수 있다. D1에는 안내장 파일 자체나 원본 링크 토큰을 저장하지 않고, 객체 키·형식·만료 시각, 토큰 해시와 운영자 URL 재표시용 난수를 저장한다. R2 파일은 앱의 30일 정리 대상이며, 제공자 내부 보존·로그의 상세 범위는 실제 자료를 올리기 전에 확인한다. [Cloudflare D1 Time Travel 안내](https://developers.cloudflare.com/d1/reference/time-travel/)
 
 보유기간이 지나거나 처리 목적이 끝나 불필요해진 개인정보의 파기, 안전조치, 처리 목적과 보유기간을 포함한 처리방침을 운영 단계에서 검토한다. 참고: [개인정보 보호법 제21조](https://law.go.kr/LSW/lsLinkCommonInfo.do?lsJoLnkSeq=1029334977), [제29조](https://www.law.go.kr/LSW/lsLawLinkInfo.do?chrClsCd=010202&lsJoLnkSeq=900079357), [제30조](https://www.law.go.kr/lsLinkCommonInfo.do?lsJoLnkSeq=1006185717).
 

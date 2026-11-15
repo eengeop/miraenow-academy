@@ -1,0 +1,115 @@
+import { linkLifetimeMs } from './link-store.js';
+import { importDerivationKey, issueAdminLink, restoreAdminToken, revokeAdminLink } from './admin-links.js';
+import { adminPage } from './admin-page.js';
+
+const headers = {
+  'Cache-Control': 'private, no-store',
+  'Referrer-Policy': 'no-referrer',
+  'X-Content-Type-Options': 'nosniff',
+  'X-Robots-Tag': 'noindex, nofollow, noarchive',
+};
+const maxBytes = 10 * 1024 * 1024;
+const types = new Map([['image/png', 'png'], ['image/jpeg', 'jpg'], ['application/pdf', 'pdf']]);
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status, headers: { ...headers, 'Content-Type': 'application/json; charset=utf-8' },
+  });
+}
+
+function validFile(bytes, type) {
+  if (type === 'image/png') return bytes.length >= 8 && [137, 80, 78, 71, 13, 10, 26, 10].every((b, i) => bytes[i] === b);
+  if (type === 'image/jpeg') return bytes.length >= 4 && bytes[0] === 255 && bytes[1] === 216 && bytes.at(-2) === 255 && bytes.at(-1) === 217;
+  if (type === 'application/pdf') return bytes.length >= 8 && new TextDecoder().decode(bytes.slice(0, 5)) === '%PDF-';
+  return false;
+}
+
+function linkUrl(env, token) {
+  const base = new URL(env.PUBLIC_NOTICE_BASE_URL);
+  if (base.protocol !== 'https:' || base.pathname !== '/' || base.search || base.hash) throw new Error('Invalid public notice base URL');
+  return new URL(`/n/${token}`, base).href;
+}
+
+export async function handleAdminRequest(request, env, context, now = Date.now()) {
+  // Access must protect the whole Worker. This check also keeps a deployment
+  // without an Access application closed. Do not add a Static Assets binding:
+  // Cloudflare's asset router does not forward context.access to this Worker.
+  if (!context?.access) return json({ error: '접근 권한이 없습니다.' }, 403);
+  const url = new URL(request.url);
+  const path = url.pathname;
+  if (request.method === 'GET' && path === '/') {
+    return new Response(adminPage, {
+      headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8',
+        'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" },
+    });
+  }
+  if (request.method === 'GET' && path === '/api/notices') {
+    const key = await importDerivationKey(env.LINK_DERIVATION_KEY);
+    const { results } = await env.DB.prepare(`
+      SELECT n.id, n.student_name AS studentName, n.mime_type AS mimeType,
+        n.registered_at AS registeredAt, n.expires_at AS expiresAt,
+        n.admin_nonce AS adminNonce,
+        (SELECT l.digest FROM links l WHERE l.notice_id = n.id AND l.active = 1 AND l.expires_at > ?
+          ORDER BY l.issued_at DESC LIMIT 1) AS activeDigest
+      FROM notices n WHERE n.expires_at > ? ORDER BY n.registered_at DESC LIMIT 100
+    `).bind(now, now).all();
+    const notices = await Promise.all(results.map(async ({ adminNonce, activeDigest, ...notice }) => {
+      const token = await restoreAdminToken(key, notice.id, adminNonce, activeDigest);
+      return { ...notice, active: Boolean(activeDigest), url: token ? linkUrl(env, token) : null };
+    }));
+    return json({ notices });
+  }
+  if (request.method !== 'POST') return json({ error: '찾을 수 없습니다.' }, 404);
+  if (request.headers.get('Origin') !== url.origin) return json({ error: '잘못된 요청 출처입니다.' }, 403);
+  if (path === '/api/notices') {
+    const key = await importDerivationKey(env.LINK_DERIVATION_KEY);
+    const length = Number(request.headers.get('Content-Length'));
+    if (length > maxBytes + 64 * 1024) return json({ error: '파일은 10 MB 이하여야 합니다.' }, 413);
+    if (!request.headers.get('Content-Type')?.startsWith('multipart/form-data;')) return json({ error: '파일과 학생 이름을 입력하세요.' }, 400);
+    const form = await request.formData();
+    const studentName = form.get('studentName');
+    const file = form.get('file');
+    if (typeof studentName !== 'string' || !studentName.trim() || studentName.trim().length > 80 || /[\u0000-\u001f\u007f]/.test(studentName)) {
+      return json({ error: '학생 이름을 1~80자로 입력하세요.' }, 400);
+    }
+    if (!(file instanceof File) || !types.has(file.type) || !file.size || file.size > maxBytes) {
+      return json({ error: '10 MB 이하 PNG, JPG, PDF 파일만 올릴 수 있습니다.' }, 400);
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!validFile(bytes, file.type)) return json({ error: '파일 내용과 형식이 일치하지 않습니다.' }, 400);
+    const id = crypto.randomUUID();
+    const objectKey = `notices/${id}.${types.get(file.type)}`;
+    const expiresAt = now + linkLifetimeMs;
+    await env.NOTICES.put(objectKey, bytes, { httpMetadata: { contentType: file.type } });
+    try {
+      await env.DB.prepare('INSERT INTO notices (id, object_key, mime_type, student_name, registered_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)')
+        .bind(id, objectKey, file.type, studentName.trim(), now, expiresAt).run();
+      const token = await issueAdminLink(env.DB, key, id, now);
+      return json({ id, studentName: studentName.trim(), url: linkUrl(env, token), expiresAt }, 201);
+    } catch (error) {
+      await env.DB.prepare('DELETE FROM links WHERE notice_id = ?').bind(id).run();
+      await env.DB.prepare('DELETE FROM notices WHERE id = ?').bind(id).run();
+      await env.NOTICES.delete(objectKey);
+      throw error;
+    }
+  }
+  const action = path.match(/^\/api\/notices\/([0-9a-f-]{36})\/(revoke|reissue)$/);
+  if (!action) return json({ error: '찾을 수 없습니다.' }, 404);
+  const notice = await env.DB.prepare('SELECT id, expires_at AS expiresAt FROM notices WHERE id = ? AND expires_at > ?')
+    .bind(action[1], now).first();
+  if (!notice) return json({ error: '안내장을 찾을 수 없습니다.' }, 404);
+  if (action[2] === 'revoke') return json({ revoked: await revokeAdminLink(env.DB, notice.id) });
+  const key = await importDerivationKey(env.LINK_DERIVATION_KEY);
+  const token = await issueAdminLink(env.DB, key, notice.id, now);
+  return json({ url: linkUrl(env, token), expiresAt: notice.expiresAt });
+}
+
+export default {
+  async fetch(request, env, context) {
+    try {
+      return await handleAdminRequest(request, env, context);
+    } catch {
+      return json({ error: '처리하지 못했습니다. 잠시 후 다시 시도하세요.' }, 500);
+    }
+  },
+};

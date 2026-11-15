@@ -8,7 +8,7 @@ try {
     const records = await listRecipientChecks();
     if (!records.length) console.log('No open original records');
     for (const record of records) {
-      console.log(`${record.changed ? 'CHANGED' : record.reviewedAt ? 'REVIEWED' : 'PENDING'} ${record.id} original-delete-due ${record.deleteAt}`);
+      console.log(`${record.changed ? 'CHANGED' : record.reviewedAt ? 'REVIEWED' : 'PENDING'} ${record.id} registered ${record.registeredAt}`);
     }
   } else if (command === 'review' && id && process.stdin.isTTY) {
     const input = createInterface({ input: process.stdin, output: process.stdout });
@@ -18,7 +18,7 @@ try {
       const confirmation = (await input.question('Confirm the file belongs to that recipient? Type YES: ')).trim();
       if (confirmation !== 'YES') throw new Error('Recipient review cancelled');
       const result = await recordRecipientCheck(id, code);
-      console.log(`Recorded recipient review for ${result.id}; original deletion due ${result.deleteAt}`);
+      console.log(`Recorded recipient review for ${result.id}`);
     } finally {
       input.close();
     }

@@ -29,6 +29,12 @@ for (const [index, record] of records.entries()) {
   assert.ok(html.includes(`${record.path}/asset`));
   assert.ok(html.includes(`${record.path}/download`));
   assert.equal(html.includes(records[(index + 1) % records.length].path), false);
+  if (record.mimeType.startsWith('image/')) {
+    assert.match(html, /이미지 저장/);
+    assert.doesNotMatch(html, /확대 보기/);
+  } else {
+    assert.match(html, /PDF 저장/);
+  }
 
   const asset = await fetch(new URL(`${record.path}/asset`, baseUrl));
   assert.equal(asset.status, 200, `notice ${index + 1} asset`);
@@ -49,7 +55,7 @@ assert.equal((await fetch(new URL(`/n/${'A'.repeat(43)}/download`, baseUrl))).st
 assert.equal((await fetch(new URL(`/${records[0].objectKey}`, baseUrl))).status, 404);
 console.log('Unknown notice link: page and asset denied');
 
-for (const path of ['/styles.css', '/app.js', '/pdf-viewer.js', '/vendor/pdf.mjs', '/vendor/pdf.worker.mjs']) {
+for (const path of ['/styles.css', '/pdf-viewer.js', '/vendor/pdf.mjs', '/vendor/pdf.worker.mjs']) {
   assert.equal((await fetch(new URL(path, baseUrl))).status, 200, `${path} static asset`);
 }
 console.log('Mobile image and PDF viewer assets passed');

@@ -115,7 +115,8 @@ test('valid image link serves a mobile viewer pointing to its private image and 
   assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
   assert.match(html, new RegExp(`/n/${token}/asset`));
   assert.match(html, new RegExp(`/n/${token}/download`));
-  assert.doesNotMatch(html, /sample-notice\.svg|SVG 저장|샘플 안내장/);
+  assert.doesNotMatch(html, /sample-notice\.svg|샘플 안내장|확대 보기/);
+  assert.match(html, /이미지 저장/);
   assert.deepEqual(calls.heads, ['private/fake-a.png']);
   assert.deepEqual(calls.reads, []);
   assert.deepEqual(calls.templates, ['/']);

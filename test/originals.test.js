@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { confirmOriginalDeleted, listOriginals, recordOriginal } from '../lib/originals.js';
 
-test('private original record shows 30-day due date and requires manual deletion', async () => {
+test('private original record allows deletion whenever the operator chooses', async () => {
   const root = await mkdtemp(join(tmpdir(), 'miraenow-originals-'));
   try {
     const uploads = join(root, 'uploads');
@@ -16,8 +16,8 @@ test('private original record shows 30-day due date and requires manual deletion
     const registeredAt = '2026-11-14T00:00:00.000Z';
     const expiresAt = '2026-12-14T00:00:00.000Z';
     await recordOriginal({ id: 'fictional-notice-id', registeredAt, expiresAt }, source, uploads, ledger);
-    assert.equal((await listOriginals(ledger, Date.parse(expiresAt) - 1))[0].due, false);
-    assert.equal((await listOriginals(ledger, Date.parse(expiresAt)))[0].due, true);
+    assert.equal((await listOriginals(ledger))[0].registeredAt, registeredAt);
+    assert.equal((await listOriginals(ledger))[0].deleteAt, undefined);
     await assert.rejects(confirmOriginalDeleted('fictional-notice-id', uploads, ledger), /still exists/);
     assert.equal(await readFile(source, 'utf8'), 'fictional data');
     await unlink(source);

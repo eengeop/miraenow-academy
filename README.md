@@ -10,7 +10,7 @@ Cloudflare에 가상 PNG 2개와 PDF 1개의 비공개 링크 데모를 배포�
 
 ## 개발 순서
 
-1. 샘플 긴 이미지의 모바일 읽기·확대 경험을 검증합니다.
+1. 샘플 긴 이미지의 모바일 읽기 경험을 검증합니다.
 2. 서버가 보관하는 안내장을 충분히 무작위인 링크로만 제공합니다. 링크 폐기·재발급과 접근 기록 최소화를 구현합니다.
 3. 모바일 웹에서 PDF 페이지를 읽을 수 있게 합니다.
 4. 반복 업로드가 필요할 때 관리 화면을 추가합니다.
@@ -66,7 +66,7 @@ PDF 샘플 링크는 2페이지짜리 가상 문서를 브라우저 안에서 �
 npm run links -- issue local-image
 ```
 
-출력된 주소를 이 컴퓨터의 브라우저에서 열면 긴 PNG를 화면 폭에 맞춰 읽고 확대할 수 있습니다. 테스트 후 다음 명령으로 링크를 폐기합니다.
+출력된 주소를 이 컴퓨터의 브라우저에서 열면 긴 PNG를 화면 폭에 맞춰 읽을 수 있습니다. 브라우저의 기본 확대 기능을 사용할 수 있습니다. 테스트 후 다음 명령으로 링크를 폐기합니다.
 
 ```sh
 npm run links -- revoke local-image
@@ -76,7 +76,7 @@ npm run links -- revoke local-image
 
 ## 30일 관리 복사본 등록
 
-안내장을 앱이 관리하게 하려면 PNG·JPG·PDF 파일을 `uploads/`에 둔 뒤 등록합니다. 파일명에도 학생 이름을 넣지 않습니다. 등록 명령은 원본을 `private/managed/`에 무작위 이름의 복사본으로 저장하고 안내장 ID와 만료 시각을 출력합니다. 동시에 Git 제외 경로 `private/originals.jsonl`에 안내장 ID, 원본 경로, 등록일, 원본 삭제 예정일을 기록합니다. 최대 파일 크기는 30 MB입니다.
+기존 로컬 절차에서는 PNG·JPG·PDF 파일을 `uploads/`에 둔 뒤 등록합니다. 파일명에도 학생 이름을 넣지 않습니다. 등록 명령은 원본을 `private/managed/`에 무작위 이름의 복사본으로 저장하고 안내장 ID와 서버 복사본 만료 시각을 출력합니다. Git 제외 경로 `private/originals.jsonl`에는 안내장 ID, 원본 경로와 등록일을 기록합니다. 최대 파일 크기는 30 MB입니다.
 
 ```sh
 npm run notices -- register uploads/file.png
@@ -89,13 +89,13 @@ npm run links -- issue <출력된-안내장-ID>
 npm run notices -- purge
 ```
 
-`npm run notices -- originals`로 미삭제 원본과 30일 삭제 예정일을 확인합니다. 예정일이 되면 운영자가 `uploads/`의 해당 파일을 직접 삭제한 뒤 `npm run notices -- confirm-deleted <안내장-ID>`를 실행합니다. 파일이 남아 있으면 삭제 확인은 실패합니다. 등록은 성공했지만 원본 기록에 실패했다면 출력된 복구 명령 `npm run notices -- record <안내장-ID> uploads/file.png`를 실행합니다. 원본 경로가 출력되는 명령 결과와 `private/originals.jsonl`을 공개 PR·로그·화면 캡처에 넣지 않습니다.
+`npm run notices -- originals`로 미삭제 PC 원본을 확인합니다. 운영자가 원하는 시점에 해당 파일을 직접 삭제한 뒤 `npm run notices -- confirm-deleted <안내장-ID>`를 실행할 수 있습니다. 파일이 남아 있으면 삭제 확인은 실패합니다. 등록은 성공했지만 원본 기록에 실패했다면 출력된 복구 명령 `npm run notices -- record <안내장-ID> uploads/file.png`를 실행합니다. 원본 경로가 출력되는 명령 결과와 `private/originals.jsonl`을 공개 PR·로그·화면 캡처에 넣지 않습니다.
 
 `uploads/`의 사용자 원본은 등록·정리 과정에서 자동 삭제하지 않습니다. 관리 복사본과 등록 기록은 Git 및 공개 `dist/`에서 제외됩니다. 실제 안내장 자료는 현재 로컬 검증용이며 인터넷 배포에는 별도의 운영 점검이 필요합니다. 발송 전에는 안내장 파일과 수신자를 대조하고, 링크의 화면·다운로드가 해당 안내장만 제공하는지 확인합니다. [실제 자료 운영 기준](docs/data-policy.md)을 참고합니다.
 
-등록 후에는 원본 내용과 비공개 수신자 명단을 사람이 대조하고 `npm run recipient-check -- review <안내장-ID>`로 확인 기록을 남깁니다. 명단에는 이름·전화번호 대신 별도 관리 코드를 사용합니다. `npm run recipient-check -- status`는 확인 여부와 원본 삭제 예정일을 표시합니다. 이 확인은 로컬 준비 절차이며 Cloudflare 데모에 실제 자료를 올리지 않습니다. 순서는 [실제 안내장 준비 절차](docs/real-notice-runbook.md)를 참고합니다.
+등록 후에는 원본 내용과 비공개 수신자 명단을 사람이 대조하고 `npm run recipient-check -- review <안내장-ID>`로 확인 기록을 남깁니다. 명단에는 이름·전화번호 대신 별도 관리 코드를 사용합니다. `npm run recipient-check -- status`는 확인 여부와 등록일을 표시합니다. 이 확인은 기존 로컬 준비 절차입니다. 순서는 [실제 안내장 준비 절차](docs/real-notice-runbook.md)를 참고합니다.
 
-Cloudflare에는 가상 데모와 별도로 [빈 운영 후보 환경](docs/cloudflare-production.md)을 준비했습니다. 실제 안내장 원격 등록·발송은 운영 전 조건을 확인한 뒤 구현합니다.
+Cloudflare에는 가상 데모와 별도로 [운영 후보 환경](docs/cloudflare-production.md)을 준비했습니다. 학생별 웹 업로드·링크 발급 화면을 구현했으며, Cloudflare Access 설정과 가상 자료 검증 후 운영에 사용합니다.
 
 로컬 준비가 끝난 안내장은 `npm run prepare:production-registration -- <안내장-ID>`로 수신자 대조 기록·파일 해시·만료일을 사전 검사할 수 있습니다. 결과는 Git 제외 `private/`에만 기록되고, 파일 업로드나 링크 발급은 하지 않습니다.
 

@@ -2,7 +2,7 @@
 
 주소: https://miraenow-notices.leeeus99.workers.dev
 
-2026-11-15 운영 후보 Worker `miraenow-notices`, D1 `miraenow-notices`, R2 Standard 버킷 `miraenow-notices`를 가상 데모 자원과 분리했다. 설정은 `wrangler.production.jsonc`에 있다. 현재 실제 학생 자료를 등록하거나 링크를 발송하는 서비스로 사용하지 않는다. 원격 등록 명령은 아직 없다.
+2026-11-15 운영 후보 Worker `miraenow-notices`, D1 `miraenow-notices`, R2 Standard 버킷 `miraenow-notices`를 가상 데모 자원과 분리했다. 설정은 `wrangler.production.jsonc`에 있다. 학생별 웹 업로드는 별도 [운영자 Worker](admin-upload.md)로 구현하고 Worker 전체에 Access를 적용했다. 가상 자료로 원격 업로드·링크 열람·폐기·재발급을 확인했다. 실제 학생 자료는 아직 등록하거나 발송하지 않았다.
 
 ## 배포와 공개 범위
 
@@ -24,7 +24,7 @@ Node.js 24 이상과 Wrangler 로그인이 필요하다. `npm run build:cloudfla
 
 - 계정 소유자가 2단계 인증을 설정하고 활성 상태를 확인한다. 로그인 세션·Wrangler 권한·API 키를 검토한다.
 - D1 복구 이력, R2·로그·분석 데이터의 제공자 보존 범위와 운영자의 삭제 방법을 확인한다.
-- 로컬 [실제 안내장 준비 절차](real-notice-runbook.md)에 사전 검사 명령을 마련했다. 원격 등록 명령에서도 수신자 대조 기록·파일 해시·원본 삭제 예정일을 다시 검사한다. 파일명·명단 코드·원본 링크 토큰을 공개 PR, 명령 인수, 로그에 넣지 않는다.
+- 기존 로컬 [실제 안내장 준비 절차](real-notice-runbook.md)에 사전 검사 명령을 마련했다. 웹 등록 때는 운영자가 파일 내용과 수신자를 직접 대조한다. 파일명·학생 이름·원본 링크 토큰을 공개 PR, 로그, 화면 캡처에 넣지 않는다.
 - 원격 등록·발송 전 가상 자료로 등록 실패 복구와 링크 재발급을 확인한다. 이 환경의 예약 정리와 가상 링크 폐기는 검증했다.
 - 사용량을 점검한다. Workers Free의 요청·Cron 수, D1 데이터베이스 수와 용량, R2 Standard 무료 사용량에는 한도가 있으며 계정 전체 사용량을 공유한다. [Workers 한도](https://developers.cloudflare.com/workers/platform/limits/), [D1 한도](https://developers.cloudflare.com/d1/platform/limits/), [R2 요금](https://developers.cloudflare.com/r2/pricing/)
 

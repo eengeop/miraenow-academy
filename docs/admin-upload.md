@@ -9,6 +9,6 @@
 1. `cloudflare/migrations/001_student_name.sql`을 **운영 후보 D1에 한 번만** 적용한다. 새 D1은 `cloudflare/schema.sql`로 생성한다. 기존 D1에 `schema.sql`을 재적용해도 새 열은 생기지 않는다.
 2. Cloudflare Access에서 `miraenow-admin` Worker 전체를 보호하는 self-hosted 앱과 계정 소유자만 허용하는 정책을 설정한다. 학부모 뷰어 Worker에는 이 정책을 적용하지 않는다.
 3. `wrangler deploy --config wrangler.admin.jsonc`로 배포한다. 이 Worker에는 Static Assets 바인딩을 추가하지 않는다. 바인딩이 있으면 `context.access`가 Worker로 전달되지 않는다.
-4. 인증 없는 접속이 거부되는지 확인한 다음, 가상 학생 3건으로 업로드→서로 다른 URL→폐기·재발급→30일 만료를 검증한다. 실제 학생 자료는 이 검증이 끝나기 전까지 업로드하지 않는다.
+4. 인증 없는 접속이 거부되는지 확인한 다음, 가상 자료로 업로드→URL 발급→열람→폐기·재발급을 검증한다. 실제 학생 자료는 운영 절차를 최종 확인하기 전까지 업로드하지 않는다.
 
-Access 애플리케이션이 아직 없으면 모든 경로가 403을 반환한다. 공개 부모 링크는 별도 `miraenow-notices` Worker에서 동작한다. [Cloudflare Workers Access 문서](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)
+Access 애플리케이션이 아직 없으면 모든 경로가 403을 반환한다. 2026-11-15 운영자 Worker에 Access를 적용한 뒤 가상 PNG를 웹에서 등록하고 부모 링크의 이미지 표시와 모바일 폭을 확인했다. 첫 링크 폐기 후 열람은 차단됐고, 재발급 링크는 다시 열렸다. 시험용 링크와 R2 파일·D1 기록은 검증 후 정리했다. 로컬 테스트에서는 가상 학생 3명의 링크 분리와 30일 만료를 확인했다. 공개 부모 링크는 별도 `miraenow-notices` Worker에서 동작한다. [Cloudflare Workers Access 문서](https://developers.cloudflare.com/workers/configuration/cloudflare-access/)

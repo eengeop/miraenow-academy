@@ -2,7 +2,7 @@
 
 주소: https://miraenow-notices.leeeus99.workers.dev
 
-2026-11-15 운영 후보 Worker `miraenow-notices`, D1 `miraenow-notices`, R2 Standard 버킷 `miraenow-notices`를 가상 데모 자원과 분리했다. 설정은 `wrangler.production.jsonc`에 있다. 학생별 웹 업로드는 별도 [운영자 Worker](admin-upload.md)로 구현했다. Access 설정과 가상 자료 원격 검증 전에는 실제 학생 자료를 등록하거나 링크를 발송하지 않는다.
+2026-11-15 운영 후보 Worker `miraenow-notices`, D1 `miraenow-notices`, R2 Standard 버킷 `miraenow-notices`를 가상 데모 자원과 분리했다. 설정은 `wrangler.production.jsonc`에 있다. 학생별 웹 업로드는 별도 [운영자 Worker](admin-upload.md)로 구현하고 Worker 전체에 Access를 적용했다. 가상 자료로 원격 업로드·링크 열람·폐기·재발급을 확인했다. 실제 학생 자료는 아직 등록하거나 발송하지 않았다.
 
 ## 배포와 공개 범위
 

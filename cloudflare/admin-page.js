@@ -10,7 +10,7 @@ export const adminPage = `<!doctype html>
 <label for="notice-file">안내장 사진 또는 PDF</label><input id="notice-file" name="file" type="file" accept="image/png,image/jpeg,application/pdf" required>
 <p class="muted">PNG · JPG · PDF, 최대 10 MB. PC 원본은 원하는 시점에 직접 삭제하세요. 서버 복사본과 링크는 등록 후 30일에 만료됩니다.</p>
 <button id="upload-button" type="submit">등록하고 URL 만들기</button></form><div id="upload-status" class="status" role="status"></div><div id="result"></div></section>
-<section><h2>등록된 안내장</h2><p class="muted">학생 이름은 이 관리 화면에만 표시됩니다. 활성 URL은 이 관리 화면에서 다시 확인·복사할 수 있습니다. 폐기하거나 만료되면 표시되지 않습니다.</p><div id="notices" aria-live="polite">불러오는 중…</div></section>
+<section><h2>등록된 안내장</h2><p class="muted">학생 이름과 활성 URL은 이 관리 화면에만 표시됩니다. 링크를 폐기하면 해당 안내장이 목록에서 사라집니다. 기존 파일로 새 URL을 만들려면 폐기 전에 ‘새 URL 발급’을 누르세요.</p><div id="notices" aria-live="polite">불러오는 중…</div></section>
 </main><script>
 const form=document.querySelector('#upload-form'),status=document.querySelector('#upload-status'),result=document.querySelector('#result'),list=document.querySelector('#notices');
 function message(target,value,isError=false){target.textContent=value;target.classList.toggle('error',isError)}

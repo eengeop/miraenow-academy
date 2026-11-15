@@ -91,7 +91,9 @@ test('student URLs remain available in the admin list until revoked or expired',
     assert.equal(await resolveLink(env.DB, first, now), null);
     assert.ok(await resolveLink(env.DB, second, now));
     const afterRevoke = await (await handleAdminRequest(request('/api/notices'), env, access, now)).json();
-    assert.equal(afterRevoke.notices.find((item) => item.id === firstNotice.id).url, null);
+    assert.equal(afterRevoke.notices.find((item) => item.id === firstNotice.id), undefined);
+    assert.equal(afterRevoke.notices.length, 2);
+    assert.equal(objects.size, 3);
     const reissued = await (await handleAdminRequest(request(`/api/notices/${firstNotice.id}/reissue`, { method: 'POST', headers: { Origin: base } }), env, access, now + 1000)).json();
     assert.ok(await resolveLink(env.DB, reissued.url.split('/').at(-1), now + 1000));
     assert.equal(await resolveLink(env.DB, reissued.url.split('/').at(-1), now + linkLifetimeMs), null);

@@ -30,15 +30,17 @@ export async function handleRequest(request, env, now = Date.now()) {
     const usePreview = route[2] !== 'download' && notice.mimeType.startsWith('image/') && Boolean(notice.previewKey);
     const objectKey = usePreview ? notice.previewKey : notice.objectKey;
     const readObject = route[2] ? env.NOTICES.get.bind(env.NOTICES) : env.NOTICES.head.bind(env.NOTICES);
-    let object = await readObject(objectKey);
+    const templatePath = !route[2] && (notice.mimeType === 'application/pdf' ? '/pdf.html' : '/');
+    const templatePromise = templatePath
+      ? env.ASSETS.fetch(new Request(new URL(templatePath, request.url)))
+      : Promise.resolve(null);
+    let [object, template] = await Promise.all([readObject(objectKey), templatePromise]);
     const servedPreview = usePreview && Boolean(object);
     if (!object && usePreview) object = await readObject(notice.objectKey);
     if (!object) return notFound();
 
     const headers = new Headers(privateHeaders);
     if (!route[2]) {
-      const templatePath = notice.mimeType === 'application/pdf' ? '/pdf.html' : '/';
-      const template = await env.ASSETS.fetch(new Request(new URL(templatePath, request.url)));
       if (!template.ok) throw new Error('Missing notice template');
       const assetUrl = `/n/${route[1]}/asset`;
       const downloadUrl = `/n/${route[1]}/download`;

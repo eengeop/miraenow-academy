@@ -162,9 +162,35 @@ test('valid PDF link serves the in-browser renderer and private PDF URLs', async
 });
 
 test('invalid or missing notice cannot load the viewer template', async () => {
-  for (const options of [{ active: false }, { file: false }]) {
-    const { env, calls } = await bindings(options);
-    assert.equal((await handleRequest(request(`/n/${token}`), env, now)).status, 404);
-    assert.deepEqual(calls.templates, []);
+  const invalid = await bindings({ active: false });
+  assert.equal((await handleRequest(request(`/n/${token}`), invalid.env, now)).status, 404);
+  assert.deepEqual(invalid.calls.templates, []);
+
+  const missing = await bindings({ file: false });
+  assert.equal((await handleRequest(request(`/n/${token}`), missing.env, now)).status, 404);
+  assert.deepEqual(missing.calls.templates, ['/']);
+});
+
+test('viewer starts loading its template while checking the R2 object', async () => {
+  const { env } = await bindings();
+  let releaseHead;
+  let startedTemplate;
+  const headWait = new Promise(resolve => { releaseHead = resolve; });
+  const templateStarted = new Promise(resolve => { startedTemplate = resolve; });
+  env.NOTICES.head = async () => { await headWait; return {}; };
+  env.ASSETS.fetch = async () => {
+    startedTemplate();
+    return new Response('<html>샘플 안내장</html>');
+  };
+
+  const responsePromise = handleRequest(request(`/n/${token}`), env, now);
+  try {
+    await Promise.race([
+      templateStarted,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Template fetch waited for R2')), 500)),
+    ]);
+  } finally {
+    releaseHead();
   }
+  assert.equal((await responsePromise).status, 200);
 });

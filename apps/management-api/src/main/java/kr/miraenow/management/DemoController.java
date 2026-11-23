@@ -14,61 +14,73 @@ import org.springframework.web.server.ResponseStatusException;
 public class DemoController {
     record Account(String id, String name, String role, String academyId) {}
     record Academy(String id, String name) {}
-    record Student(String id, String academyId, String name, String grade, String subject,
-                   int day, String start, String end, int monthlyFee) {}
-    record Enrollment(@NotBlank @Size(max=30) String name, @NotBlank @Size(max=30) String grade,
-                      @NotNull @Pattern(regexp="국어|수학|영어") String subject,
-                      @Min(1) @Max(5) int day,
-                      @NotNull @Pattern(regexp="(?:[01][0-9]|2[0-3]):[0-5][0-9]") String start,
-                      @NotNull @Pattern(regexp="(?:[01][0-9]|2[0-3]):[0-5][0-9]") String end,
-                      @Min(0) @Max(1000000) int monthlyFee) {}
-    private final List<Account> accounts = List.of(
-        new Account("owner", "가상 원장", "OWNER", null),
-        new Account("manager-a", "A학원 가상 실장", "MANAGER", "a"),
-        new Account("teacher-b", "B학원 가상 선생님", "TEACHER", "b"));
-    private final List<Academy> academies = List.of(new Academy("a", "가상 A학원"), new Academy("b", "가상 B학원"));
-    private final List<Student> students = new CopyOnWriteArrayList<>();
-
+    record Course(@NotNull @Pattern(regexp="국어|영어|수학|과학") String subject,
+                  @NotNull @Min(0) @Max(1000000) Integer monthlyFee) {}
+    record Enrollment(@NotBlank @Size(max=30) String name, @NotBlank @Size(max=30) String school,
+        @NotNull @Pattern(regexp="초[1-6]|중[1-3]|고[1-3]") String grade,
+        @NotEmpty @Size(max=4) List<@Valid Course> courses) {}
+    record Student(String id, String academyId, String name, String school, String grade, List<Course> courses) {}
+    record Lesson(String id, String studentId, String subject, int day, String start, String end) {}
+    record ScheduleInput(@NotBlank String studentId, @NotNull @Pattern(regexp="국어|영어|수학|과학") String subject,
+        @Min(1) @Max(7) int day,
+        @NotNull @Pattern(regexp="(?:[01][0-9]|2[0-3]):[0-5][0-9]") String start,
+        @NotNull @Pattern(regexp="(?:[01][0-9]|2[0-3]):[0-5][0-9]") String end) {}
+    private final List<Account> accounts=List.of(new Account("owner","가상 원장","OWNER",null),
+        new Account("manager-a","A학원 가상 실장","MANAGER","a"),new Account("teacher-b","B학원 가상 선생님","TEACHER","b"));
+    private final List<Academy> academies=List.of(new Academy("a","가상 A학원"),new Academy("b","가상 B학원"));
+    private final List<Student> students=new CopyOnWriteArrayList<>();
+    private final List<Lesson> lessons=new CopyOnWriteArrayList<>();
     public DemoController() {
-        for (int i=1;i<=6;i++) students.add(new Student("a-"+i,"a","가상학생 "+i,"고1","국어",2,
-            i==6?"15:00":"14:30",i==6?"18:30":"18:00",360000));
-        students.add(new Student("b-1","b","가상학생 7","초5","수학",3,"16:00","17:30",200000));
-        students.add(new Student("b-2","b","가상학생 8","중2","영어",4,"17:00","19:00",280000));
+        for(int i=1;i<=6;i++) {
+            students.add(new Student("a-"+i,"a","가상학생 "+i,"가상고","고1",List.of(new Course("국어",360000))));
+            lessons.add(new Lesson("lesson-a-"+i,"a-"+i,"국어",2,i==6?"15:00":"14:30",i==6?"18:30":"18:00"));
+        }
+        students.add(new Student("b-1","b","가상학생 7","가상초","초5",List.of(new Course("수학",200000),new Course("과학",150000))));
+        students.add(new Student("b-2","b","가상학생 8","가상중","중2",List.of(new Course("영어",280000))));
+        lessons.add(new Lesson("lesson-b-1","b-1","수학",6,"09:00","10:30"));
+        lessons.add(new Lesson("lesson-b-2","b-2","영어",7,"10:00","12:00"));
     }
-    private Account account(String id) {
-        return accounts.stream().filter(a->a.id().equals(id)).findFirst()
-            .orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-    }
-    private Account authorize(String id, String academyId) {
+    private Account account(String id) {return accounts.stream().filter(a->a.id().equals(id)).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED));}
+    private void fail(HttpStatus status,String message) {throw new ResponseStatusException(status,message);}
+    private Account authorize(String id,String academyId) {
         Account a=account(id);
-        if (!a.role().equals("OWNER") && !academyId.equals(a.academyId()))
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        if (academies.stream().noneMatch(x->x.id().equals(academyId)))
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if(!a.role().equals("OWNER")&&!academyId.equals(a.academyId())) fail(HttpStatus.FORBIDDEN,"소속 학원만 접근할 수 있습니다.");
+        if(academies.stream().noneMatch(x->x.id().equals(academyId))) fail(HttpStatus.NOT_FOUND,"학원을 찾을 수 없습니다.");
         return a;
     }
-    @GetMapping("/demo-accounts") List<Account> accounts() { return accounts; }
-    @GetMapping("/academies") List<Academy> academies(@RequestHeader("X-Demo-Account") String id) {
-        Account a=account(id);
-        return academies.stream().filter(x->a.role().equals("OWNER")||x.id().equals(a.academyId())).toList();
+    private boolean finance(Account a) {return !a.role().equals("TEACHER");}
+    private Map<String,Object> view(Student s,Account a) {
+        Map<String,Object> result=new LinkedHashMap<>();
+        result.put("id",s.id());result.put("academyId",s.academyId());result.put("name",s.name());result.put("school",s.school());result.put("grade",s.grade());
+        result.put("courses",s.courses().stream().map(c->{Map<String,Object> course=new LinkedHashMap<>();course.put("subject",c.subject());
+            if(finance(a))course.put("monthlyFee",c.monthlyFee());return course;}).toList());
+        return result;
     }
-    @GetMapping("/academies/{academyId}/students") List<Student> students(
-            @RequestHeader("X-Demo-Account") String id,@PathVariable String academyId) {
-        authorize(id,academyId);
-        return students.stream().filter(s->s.academyId().equals(academyId)).toList();
-    }
+    @GetMapping("/demo-accounts") List<Account> accounts(){return accounts;}
+    @GetMapping("/academies") List<Academy> academies(@RequestHeader("X-Demo-Account") String id){Account a=account(id);return academies.stream().filter(x->a.role().equals("OWNER")||x.id().equals(a.academyId())).toList();}
+    @GetMapping("/academies/{academyId}/students") List<Map<String,Object>> students(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){Account a=authorize(id,academyId);return students.stream().filter(s->s.academyId().equals(academyId)).map(s->view(s,a)).toList();}
     @PostMapping("/academies/{academyId}/students") @ResponseStatus(HttpStatus.CREATED)
-    Student create(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,
-                   @Valid @RequestBody Enrollment input) {
+    Map<String,Object> create(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody Enrollment input){
         Account a=authorize(id,academyId);
-        // 세부 권한 확정 전에는 선생님 계정을 조회 전용으로 둔다.
-        if (a.role().equals("TEACHER")) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if(!finance(a)) fail(HttpStatus.FORBIDDEN,"학생 등록은 원장·실장만 가능합니다.");
+        if(input.courses().stream().map(Course::subject).distinct().count()!=input.courses().size())fail(HttpStatus.BAD_REQUEST,"같은 과목은 한 번만 선택하세요.");
+        Student s=new Student(UUID.randomUUID().toString(),academyId,input.name().strip(),input.school().strip(),input.grade(),List.copyOf(input.courses()));students.add(s);return view(s,a);
+    }
+    @GetMapping("/academies/{academyId}/lessons") List<Lesson> lessons(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
+        authorize(id,academyId);Set<String> allowed=new HashSet<>();students.stream().filter(s->s.academyId().equals(academyId)).forEach(s->allowed.add(s.id()));return lessons.stream().filter(l->allowed.contains(l.studentId())).toList();
+    }
+    @PostMapping("/academies/{academyId}/lessons") @ResponseStatus(HttpStatus.CREATED)
+    synchronized Lesson schedule(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody ScheduleInput input){
+        authorize(id,academyId);
+        Student student=students.stream().filter(s->s.academyId().equals(academyId)&&s.id().equals(input.studentId())).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if(student.courses().stream().noneMatch(c->c.subject().equals(input.subject())))fail(HttpStatus.BAD_REQUEST,"수강 중인 과목을 선택하세요.");
         LocalTime start=LocalTime.parse(input.start()),end=LocalTime.parse(input.end());
-        if (!end.isAfter(start)||start.isBefore(LocalTime.of(14,0))||end.isAfter(LocalTime.of(21,0))
-            ||start.getMinute()%30!=0||end.getMinute()%30!=0)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"14~21시 사이 30분 단위 시간을 선택하세요.");
-        Student s=new Student(UUID.randomUUID().toString(),academyId,input.name().strip(),input.grade().strip(),
-            input.subject(),input.day(),input.start(),input.end(),input.monthlyFee());
-        students.add(s); return s;
+        if(!end.isAfter(start)||start.isBefore(LocalTime.of(9,0))||end.isAfter(LocalTime.of(22,0)))fail(HttpStatus.BAD_REQUEST,"09~22시 사이 시작·종료 시간을 확인하세요.");
+        if(lessons.stream().anyMatch(l->l.studentId().equals(input.studentId())&&l.day()==input.day()&&l.start().compareTo(input.end())<0&&l.end().compareTo(input.start())>0))fail(HttpStatus.CONFLICT,"학생의 다른 수업과 시간이 겹칩니다.");
+        Lesson lesson=new Lesson(UUID.randomUUID().toString(),student.id(),input.subject(),input.day(),input.start(),input.end());lessons.add(lesson);return lesson;
+    }
+    @DeleteMapping("/academies/{academyId}/lessons/{lessonId}") @ResponseStatus(HttpStatus.NO_CONTENT)
+    void unschedule(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String lessonId){
+        if(lessons(id,academyId).stream().noneMatch(l->l.id().equals(lessonId)))fail(HttpStatus.NOT_FOUND,"일정을 찾을 수 없습니다.");lessons.removeIf(l->l.id().equals(lessonId));
     }
 }

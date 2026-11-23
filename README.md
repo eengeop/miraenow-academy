@@ -1,5 +1,9 @@
 # MiraeNow Academy
 
+Spring Boot와 React로 만든 새 [학원 관리 로컬 프로토타입](docs/management-prototype.md)은 `apps/`에 있습니다. 학생 등록·시간표·정기 월 원비 화면을 가상 자료로 확인합니다.
+
+학생·시간표·원비·보강으로 확장하기 위한 첫 운영 설계는 [학원 관리 프로그램 1차 설계안](docs/academy-management-design.md)에 정리했습니다. 아직 구현되지 않은 기능이며, 실제 학생 자료 없이 단계별로 검증합니다.
+
 가상 자료만 공개하는 Vercel 포트폴리오 데모의 범위와 배포 방법은 [Vercel 데모 안내](docs/vercel-demo.md)에 정리했습니다.
 
 가상 자료의 비공개 링크를 온라인에서 검증하기 위한 Cloudflare D1 저장소 준비 상태는 [Cloudflare 링크 저장소 1단계](docs/cloudflare-link-store.md)에 기록했습니다.

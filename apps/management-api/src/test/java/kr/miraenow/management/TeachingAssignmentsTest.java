@@ -39,4 +39,28 @@ class TeachingAssignmentsTest {
         assertEquals("18:30",api.lessons("owner","a").getLast().end());
         assertEquals("수학",api.lessons("teacher-b","b").getFirst().sector());
     }
+
+    @Test void weeklyHeadersMatchWeekdayDifferencesAndDoNotLeakToOtherAcademy(){
+        var week=TeachingAssignments.week("a");
+        assertEquals(List.of(7,7,7,7,8,6,4),week.stream().map(d->d.columns().size()).toList());
+        assertEquals("과학특",week.get(3).columns().getLast().label());
+        assertEquals("과학",week.get(3).columns().getLast().sector());
+        assertEquals("정규",week.get(4).columns().get(2).label());
+        assertNull(week.get(4).columns().get(2).sector());
+        assertEquals("민성T/정우T",week.get(5).columns().getFirst().label());
+        assertEquals("민성T",week.get(5).columns().getFirst().sector());
+        assertEquals("도형T",week.getLast().columns().getFirst().sector());
+        assertTrue(TeachingAssignments.week("b").stream().allMatch(d->d.columns().size()==6));
+        assertFalse(TeachingAssignments.week("b").toString().contains("민성"));
+    }
+
+    @Test void lessonColorAndLateEveningBoundaryArePreserved(){
+        var api=api();
+        var colored=api.schedule("owner","a",new DemoController.ScheduleInput("a-1","국어",1,"22:00","22:30","국어정","원장님","#D9D2E9"));
+        assertEquals("#d9d2e9",colored.color());
+        assertEquals("22:30",colored.end());
+        assertEquals("#d9d2e9",api.lessons("owner","a").getLast().color());
+        assertEquals(400,assertThrows(ResponseStatusException.class,()->api.schedule("owner","a",
+            new DemoController.ScheduleInput("a-1","국어",3,"22:00","22:31"))).getStatusCode().value());
+    }
 }

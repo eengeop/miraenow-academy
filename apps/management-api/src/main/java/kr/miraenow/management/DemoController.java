@@ -37,14 +37,15 @@ public class DemoController {
     }
     private String optional(String value){return value==null?"":value.strip();}
     record Lesson(String id, String studentId, String subject, int day, String start, String end,
-                  String sector, String primaryTeacher, String facilitator) {
-        Lesson(String id,String studentId,String subject,int day,String start,String end){this(id,studentId,subject,day,start,end,null,null,null);}
+                  String sector, String primaryTeacher, String facilitator, String color) {
+        Lesson(String id,String studentId,String subject,int day,String start,String end){this(id,studentId,subject,day,start,end,null,null,null,null);}
     }
     record ScheduleInput(@NotBlank String studentId, @NotNull @Pattern(regexp="국어|영어|수학|과학") String subject,
         @Min(1) @Max(7) int day,
         @NotNull @Pattern(regexp="(?:[01][0-9]|2[0-3]):[0-5][0-9]") String start,
-        @NotNull @Pattern(regexp="(?:[01][0-9]|2[0-3]):[0-5][0-9]") String end, @Size(max=20) String sector, @Size(max=30) String facilitator) {
-        ScheduleInput(String studentId,String subject,int day,String start,String end){this(studentId,subject,day,start,end,null,null);}
+        @NotNull @Pattern(regexp="(?:[01][0-9]|2[0-3]):[0-5][0-9]") String end, @Size(max=20) String sector, @Size(max=30) String facilitator, @Pattern(regexp="#[0-9a-fA-F]{6}") String color) {
+        ScheduleInput(String studentId,String subject,int day,String start,String end,String sector,String facilitator){this(studentId,subject,day,start,end,sector,facilitator,null);}
+        ScheduleInput(String studentId,String subject,int day,String start,String end){this(studentId,subject,day,start,end,null,null,null);}
     }
     private final List<Account> accounts=List.of(new Account("owner","가상 원장","OWNER",null),
         new Account("manager-a","A학원 가상 실장","MANAGER","a"),new Account("teacher-b","B학원 가상 선생님","TEACHER","b"));
@@ -70,7 +71,7 @@ public class DemoController {
             Student s=students.stream().filter(x->x.id().equals(l.studentId())).findFirst().orElseThrow();
             String sector=TeachingAssignments.defaultSector(s.academyId(),s.grade(),l.subject());
             return new Lesson(l.id(),l.studentId(),l.subject(),l.day(),l.start(),l.end(),sector,
-                TeachingAssignments.primary(s.academyId(),s.grade(),l.subject()),TeachingAssignments.defaultFacilitator(s.academyId(),s.grade(),l.subject(),sector));
+                TeachingAssignments.primary(s.academyId(),s.grade(),l.subject()),TeachingAssignments.defaultFacilitator(s.academyId(),s.grade(),l.subject(),sector),null);
         });
     }
     @Scheduled(cron="0 0 0 * * *",zone="Asia/Seoul")
@@ -164,7 +165,7 @@ public class DemoController {
     }
     @GetMapping("/academies/{academyId}/timetable-config")
     Map<String,Object> timetableConfig(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
-        authorize(id,academyId);return Map.of("sectors",TeachingAssignments.sectors(academyId));
+        authorize(id,academyId);return Map.of("sectors",TeachingAssignments.sectors(academyId),"week",TeachingAssignments.week(academyId));
     }
     @GetMapping("/academies/{academyId}/lessons") List<Lesson> lessons(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
         authorize(id,academyId);progressStudents();Set<String> allowed=new HashSet<>();students.stream().filter(s->s.academyId().equals(academyId)&&s.status().equals("ACTIVE")).forEach(s->allowed.add(s.id()));return lessons.stream().filter(l->allowed.contains(l.studentId())).toList();
@@ -176,7 +177,7 @@ public class DemoController {
         if(!student.status().equals("ACTIVE"))fail(HttpStatus.BAD_REQUEST,"졸업생은 수업에 배정할 수 없습니다.");
         if(student.courses().stream().noneMatch(c->c.subject().equals(input.subject())))fail(HttpStatus.BAD_REQUEST,"수강 중인 과목을 선택하세요.");
         LocalTime start=LocalTime.parse(input.start()),end=LocalTime.parse(input.end());
-        if(!end.isAfter(start)||start.isBefore(LocalTime.of(9,0))||end.isAfter(LocalTime.of(22,0)))fail(HttpStatus.BAD_REQUEST,"09~22시 사이 시작·종료 시간을 확인하세요.");
+        if(!end.isAfter(start)||start.isBefore(LocalTime.of(9,0))||end.isAfter(LocalTime.of(22,30)))fail(HttpStatus.BAD_REQUEST,"09~22:30 사이 시작·종료 시간을 확인하세요.");
         if(lessons.stream().anyMatch(l->l.studentId().equals(input.studentId())&&l.day()==input.day()&&l.start().compareTo(input.end())<0&&l.end().compareTo(input.start())>0))fail(HttpStatus.CONFLICT,"학생의 다른 수업과 시간이 겹칩니다.");
         String sector=optional(input.sector());
         if(sector.isBlank())sector=TeachingAssignments.defaultSector(academyId,student.grade(),input.subject());
@@ -184,7 +185,7 @@ public class DemoController {
         String facilitator=optional(input.facilitator());
         if(facilitator.isBlank())facilitator=TeachingAssignments.defaultFacilitator(academyId,student.grade(),input.subject(),sector);
         Lesson lesson=new Lesson(UUID.randomUUID().toString(),student.id(),input.subject(),input.day(),input.start(),input.end(),
-            sector,TeachingAssignments.primary(academyId,student.grade(),input.subject()),facilitator);lessons.add(lesson);return lesson;
+            sector,TeachingAssignments.primary(academyId,student.grade(),input.subject()),facilitator,input.color()==null?null:input.color().toLowerCase(Locale.ROOT));lessons.add(lesson);return lesson;
     }
     @DeleteMapping("/academies/{academyId}/lessons/{lessonId}") @ResponseStatus(HttpStatus.NO_CONTENT)
     void unschedule(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String lessonId){

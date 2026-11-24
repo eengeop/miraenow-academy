@@ -15,7 +15,9 @@ public class DemoController {
     record Account(String id, String name, String role, String academyId) {}
     record Academy(String id, String name) {}
     record Course(@NotNull @Pattern(regexp="국어|영어|수학|과학") String subject,
-                  @NotNull @Min(0) @Max(1000000) Integer monthlyFee) {}
+                  @NotNull @Min(0) @Max(1000000) Integer monthlyFee, String rateId, String courseLabel, Integer weeklyLessons) {
+        Course(String subject,Integer monthlyFee){this(subject,monthlyFee,null,null,null);}
+    }
     record Enrollment(@NotBlank @Size(max=30) String name, @NotBlank @Size(max=30) String school,
         @NotNull @Pattern(regexp="초[1-6]|중[1-3]|고[1-3]") String grade,
         @NotEmpty @Size(max=4) List<@Valid Course> courses) {}
@@ -28,6 +30,7 @@ public class DemoController {
     private final List<Account> accounts=List.of(new Account("owner","가상 원장","OWNER",null),
         new Account("manager-a","A학원 가상 실장","MANAGER","a"),new Account("teacher-b","B학원 가상 선생님","TEACHER","b"));
     private final List<Academy> academies=List.of(new Academy("a","가상 A학원"),new Academy("b","가상 B학원"));
+    private final TuitionCatalog tuitionCatalog=new TuitionCatalog();
     private final List<Student> students=new CopyOnWriteArrayList<>();
     private final List<Lesson> lessons=new CopyOnWriteArrayList<>();
     public DemoController() {
@@ -53,7 +56,7 @@ public class DemoController {
         Map<String,Object> result=new LinkedHashMap<>();
         result.put("id",s.id());result.put("academyId",s.academyId());result.put("name",s.name());result.put("school",s.school());result.put("grade",s.grade());
         result.put("courses",s.courses().stream().map(c->{Map<String,Object> course=new LinkedHashMap<>();course.put("subject",c.subject());
-            if(finance(a))course.put("monthlyFee",c.monthlyFee());return course;}).toList());
+            if(finance(a)){course.put("monthlyFee",c.monthlyFee());course.put("rateId",c.rateId());course.put("courseLabel",c.courseLabel());course.put("weeklyLessons",c.weeklyLessons());}return course;}).toList());
         return result;
     }
     @GetMapping("/demo-accounts") List<Account> accounts(){return accounts;}
@@ -61,8 +64,17 @@ public class DemoController {
     List<TuitionCatalog.Rate> tuitionRates(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
         Account a=authorize(id,academyId);
         if(!finance(a)) fail(HttpStatus.FORBIDDEN,"원비표는 원장·실장만 확인할 수 있습니다.");
-        return TuitionCatalog.forAcademy(academyId);
+        return tuitionCatalog.forAcademy(academyId);
     }
+    @PostMapping("/academies/{academyId}/tuition-rates") @ResponseStatus(HttpStatus.CREATED)
+    TuitionCatalog.Rate addRate(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody TuitionCatalog.RateInput input){
+        requireFinance(id,academyId); return tuitionCatalog.save(academyId,null,input);
+    }
+    @PutMapping("/academies/{academyId}/tuition-rates/{rateId}")
+    TuitionCatalog.Rate editRate(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String rateId,@Valid @RequestBody TuitionCatalog.RateInput input){
+        requireFinance(id,academyId); return tuitionCatalog.save(academyId,rateId,input);
+    }
+    private void requireFinance(String id,String academyId){if(!finance(authorize(id,academyId)))fail(HttpStatus.FORBIDDEN,"원비 변경은 원장·실장만 가능합니다.");}
     @GetMapping("/academies") List<Academy> academies(@RequestHeader("X-Demo-Account") String id){Account a=account(id);return academies.stream().filter(x->a.role().equals("OWNER")||x.id().equals(a.academyId())).toList();}
     @GetMapping("/academies/{academyId}/students") List<Map<String,Object>> students(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){Account a=authorize(id,academyId);return students.stream().filter(s->s.academyId().equals(academyId)).map(s->view(s,a)).toList();}
     @PostMapping("/academies/{academyId}/students") @ResponseStatus(HttpStatus.CREATED)
@@ -70,7 +82,13 @@ public class DemoController {
         Account a=authorize(id,academyId);
         if(!finance(a)) fail(HttpStatus.FORBIDDEN,"학생 등록은 원장·실장만 가능합니다.");
         if(input.courses().stream().map(Course::subject).distinct().count()!=input.courses().size())fail(HttpStatus.BAD_REQUEST,"같은 과목은 한 번만 선택하세요.");
-        Student s=new Student(UUID.randomUUID().toString(),academyId,input.name().strip(),input.school().strip(),input.grade(),List.copyOf(input.courses()));students.add(s);return view(s,a);
+        List<Course> courses=input.courses().stream().map(c->{
+            if(c.rateId()==null)return new Course(c.subject(),c.monthlyFee());
+            TuitionCatalog.Rate rate=tuitionCatalog.forAcademy(academyId).stream().filter(r->r.id().equals(c.rateId())&&r.subject().equals(c.subject())&&r.grades().contains(input.grade())).findFirst()
+                .orElseThrow(()->new ResponseStatusException(HttpStatus.BAD_REQUEST,"학년·과목에 맞는 원비표를 다시 선택하세요."));
+            return new Course(c.subject(),c.monthlyFee(),rate.id(),rate.course(),rate.weeklyLessons());
+        }).toList();
+        Student s=new Student(UUID.randomUUID().toString(),academyId,input.name().strip(),input.school().strip(),input.grade(),courses);students.add(s);return view(s,a);
     }
     @GetMapping("/academies/{academyId}/lessons") List<Lesson> lessons(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
         authorize(id,academyId);Set<String> allowed=new HashSet<>();students.stream().filter(s->s.academyId().equals(academyId)).forEach(s->allowed.add(s.id()));return lessons.stream().filter(l->allowed.contains(l.studentId())).toList();

@@ -5,14 +5,13 @@ import org.springframework.web.server.ResponseStatusException;
 import static org.junit.jupiter.api.Assertions.*;
 
 class TuitionCatalogTest {
-    @Test void correctedKoreanRateAndMathSurchargeAreDistinct() {
+    @Test void correctedKoreanRateAndRequestedRemovalsAreApplied() {
         var rates=new DemoController().tuitionRates("owner","a");
-        assertEquals(26,rates.size());
+        assertEquals(21,rates.size());
         var korean=rates.stream().filter(r->r.subject().equals("국어")&&r.level().equals("중등")&&r.course().equals("정규")).findFirst().orElseThrow();
         assertEquals(220000,korean.amount());
-        var daily=rates.stream().filter(r->r.subject().equals("수학")&&r.course().equals("매일")).findFirst().orElseThrow();
-        assertEquals(100000,daily.amount());
-        assertEquals("기존 교습비에 추가",daily.basis());
+        assertFalse(rates.stream().anyMatch(r->r.course().equals("매일")||r.course().equals("논술")||(r.course().equals("특강")&&(r.subject().equals("과학")||r.level().equals("중등")))));
+        assertTrue(rates.stream().anyMatch(r->r.subject().equals("수학")&&r.level().equals("고등")&&r.course().equals("특강")&&r.amount()==220000));
     }
     @Test void tableBelongsOnlyToAcademyAAndFinancialStaff() {
         var api=new DemoController();

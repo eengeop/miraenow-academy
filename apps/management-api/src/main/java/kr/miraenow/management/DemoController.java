@@ -57,6 +57,12 @@ public class DemoController {
         return result;
     }
     @GetMapping("/demo-accounts") List<Account> accounts(){return accounts;}
+    @GetMapping("/academies/{academyId}/tuition-rates")
+    List<TuitionCatalog.Rate> tuitionRates(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
+        Account a=authorize(id,academyId);
+        if(!finance(a)) fail(HttpStatus.FORBIDDEN,"원비표는 원장·실장만 확인할 수 있습니다.");
+        return TuitionCatalog.forAcademy(academyId);
+    }
     @GetMapping("/academies") List<Academy> academies(@RequestHeader("X-Demo-Account") String id){Account a=account(id);return academies.stream().filter(x->a.role().equals("OWNER")||x.id().equals(a.academyId())).toList();}
     @GetMapping("/academies/{academyId}/students") List<Map<String,Object>> students(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){Account a=authorize(id,academyId);return students.stream().filter(s->s.academyId().equals(academyId)).map(s->view(s,a)).toList();}
     @PostMapping("/academies/{academyId}/students") @ResponseStatus(HttpStatus.CREATED)

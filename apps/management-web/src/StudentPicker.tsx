@@ -1,3 +1,4 @@
+import {studentLabel} from './studentLabel';
 import {useEffect, useRef, useState} from 'react';
 
 type StudentOption = {id:string; name:string; school:string; grade:string};
@@ -10,7 +11,7 @@ export function StudentPicker({students, value, onChange}: {
   const container=useRef<HTMLDivElement>(null);
   const trigger=useRef<HTMLButtonElement>(null);
   const selected=students.find(s=>s.id===value);
-  const results=students.filter(s=>`${s.name} ${s.school}${s.grade.slice(1)}`.replace(/\s/g,'').includes(query.replace(/\s/g,'')));
+  const results=students.filter(s=>`${s.name} ${studentLabel(s)} ${s.grade}`.replace(/\s/g,'').includes(query.replace(/\s/g,'')));
   useEffect(()=>{
     if(!open)return;
     function close(event:PointerEvent) {
@@ -33,7 +34,7 @@ export function StudentPicker({students, value, onChange}: {
       <div className="picker-results">
         <button className={!value?'picked':''} onClick={()=>choose('')}>전체 학생</button>
         {results.map(s=><button className={value===s.id?'picked':''} key={s.id} onClick={()=>choose(s.id)}>
-          <strong>{s.name}</strong><small>{s.school}{s.grade.slice(1)}</small>
+          <strong>{s.name}</strong><small>{studentLabel(s)}</small>
         </button>)}
         {!results.length&&<p>검색 결과가 없습니다.</p>}
       </div>

@@ -1,15 +1,28 @@
-import {lazy,Suspense,useEffect,useState} from 'react';
+import {lazy,Suspense,useEffect,useRef,useState} from 'react';
+import {studentLabel,searchKey} from './studentLabel';
 const PdfPreview=lazy(()=>import('./PdfPreview'));
 type Recipient={id:string;name:string;school:string;grade:string;studentPhone:string;parentPhone:string};
 
 export function MessagesPanel({students}:{students:Recipient[]}) {
-  const [text,setText]=useState(''),[query,setQuery]=useState(''),[target,setTarget]=useState('학부모');
-  const [selected,setSelected]=useState<string[]>([]);
-  const filtered=students.filter(s=>s.name.includes(query));
-  return <div className="workspace-body"><div className="section-banner"><span className="pill">발송 업체 미연결</span><p>개인·단체 메시지를 준비하는 화면입니다. 실제 문자 발송과 예약은 아직 지원하지 않습니다.</p></div>
-    <div className="message-layout"><section><h3>받는 사람</h3><div className="toolbar"><select aria-label="메시지 수신 대상" value={target} onChange={e=>setTarget(e.target.value)}><option>학부모</option><option>학생</option></select><input aria-label="수신 학생 검색" placeholder="학생 검색" value={query} onChange={e=>setQuery(e.target.value)}/></div>
-      <div className="recipient-list">{filtered.map(s=><label key={s.id}><input type="checkbox" checked={selected.includes(s.id)} onChange={e=>setSelected(all=>e.target.checked?[...all,s.id]:all.filter(id=>id!==s.id))}/><span><strong>{s.name}</strong><small>{s.school}{s.grade.slice(1)} · {(target==='학부모'?s.parentPhone:s.studentPhone)||'연락처 미등록'}</small></span></label>)}{!filtered.length&&<p className="empty">검색 결과가 없습니다.</p>}</div></section>
-      <section className="message-compose"><h3>메시지 작성</h3><label>내용<textarea aria-label="메시지 내용" value={text} onChange={e=>setText(e.target.value)} placeholder="학원 안내 내용을 작성해 보세요." maxLength={2000}/></label><p className="muted">{text.length}자 · 선택 {selected.length}명</p><div className="message-preview"><small>미리보기</small><p>{text||'작성한 내용이 여기에 표시됩니다.'}</p></div><button className="primary" disabled>발송 기능 준비 중</button><p className="fee-help">작성 내용은 이 화면에서만 유지됩니다.</p></section>
+  const [text,setText]=useState(''),[query,setQuery]=useState(''),[targets,setTargets]=useState(['학부모']);
+  const [selected,setSelected]=useState<string[]>([]),[images,setImages]=useState<{name:string;url:string}[]>([]),[error,setError]=useState('');
+  const urls=useRef(new Set<string>());
+  useEffect(()=>()=>{urls.current.forEach(url=>URL.revokeObjectURL(url));},[]);
+  const filtered=students.filter(s=>searchKey(s.name+' '+s.school+' '+s.grade).includes(searchKey(query)));
+  function attach(files:FileList|null){
+    setError('');if(!files)return;
+    const incoming=Array.from(files);
+    if(incoming.length+images.length>3){setError('데모에서는 사진을 3장까지 첨부할 수 있습니다.');return;}
+    if(incoming.some(f=>!['image/png','image/jpeg','image/webp'].includes(f.type)||f.size>5*1024*1024)){setError('PNG·JPG·WebP, 장당 5MB 이하의 사진을 선택하세요.');return;}
+    setImages(all=>[...all,...incoming.map(f=>{const url=URL.createObjectURL(f);urls.current.add(url);return {name:f.name,url};})]);
+  }
+  return <div className="workspace-body"><div className="section-banner"><span className="pill">발송 업체 미연결</span><p>사진 첨부와 메시지를 준비하는 화면입니다. 실제 문자·사진 발송과 예약은 아직 지원하지 않습니다.</p></div>
+    <div className="message-layout"><section><h3>받는 사람</h3><fieldset className="recipient-targets"><legend>수신 대상 · 복수 선택</legend>{['학생','학부모'].map(t=><label key={t}><input type="checkbox" checked={targets.includes(t)} onChange={e=>setTargets(all=>e.target.checked?[...all,t]:all.filter(x=>x!==t))}/>{t}</label>)}</fieldset><input className="recipient-search" aria-label="수신 학생 검색" placeholder="이름·학교·학년 검색 (예: 중1, 고1)" value={query} onChange={e=>setQuery(e.target.value)}/>
+      <div className="recipient-list">{filtered.map(s=><label key={s.id}><input type="checkbox" checked={selected.includes(s.id)} onChange={e=>setSelected(all=>e.target.checked?[...all,s.id]:all.filter(id=>id!==s.id))}/><span><strong>{s.name}</strong><small>{studentLabel(s)}</small>{targets.map(t=><small key={t}>{t}: {(t==='학부모'?s.parentPhone:s.studentPhone)||'연락처 미등록'}</small>)}</span></label>)}{!filtered.length&&<p className="empty">검색 결과가 없습니다.</p>}</div></section>
+      <section className="message-compose"><h3>메시지 작성</h3><label>내용<textarea aria-label="메시지 내용" value={text} onChange={e=>setText(e.target.value)} placeholder="학원 안내 내용을 작성해 보세요." maxLength={2000}/></label><p className="muted">{text.length}자 · 학생 {selected.length}명 선택 · 수신 대상 {targets.join('·')||'미선택'}</p>
+      <label className="image-upload">사진 첨부<input type="file" accept="image/png,image/jpeg,image/webp" multiple aria-label="메시지 사진 첨부" onChange={e=>{attach(e.target.files);e.target.value='';}}/></label><small className="muted">데모: 3장까지, 장당 5MB 이하 · 기기에서만 미리보기</small>{error&&<p role="alert" className="error">{error}</p>}
+      <div className="attachment-grid">{images.map(img=><div key={img.url}><img src={img.url} alt={img.name}/><button aria-label={img.name+' 첨부 제거'} onClick={()=>{URL.revokeObjectURL(img.url);urls.current.delete(img.url);setImages(all=>all.filter(x=>x.url!==img.url));}}>제거</button></div>)}</div>
+      <div className="message-preview"><small>미리보기{images.length?' · 사진 '+images.length+'장':''}</small><p>{text||'작성한 내용이 여기에 표시됩니다.'}</p></div><button className="primary" disabled>발송 기능 준비 중</button><p className="fee-help">내용·사진은 전송되지 않으며 이 화면에서만 유지됩니다.</p></section>
     </div></div>;
 }
 
@@ -21,10 +34,15 @@ export function WeeklyNewsPanel(){
   </div>;
 }
 
-export function MaterialsPanel(){
+export function MaterialsPanel({loadTags,saveTags}:{loadTags:()=>Promise<string[]>;saveTags:(tags:string[])=>Promise<string[]>}){
   const [folder,setFolder]=useState('전체 자료'),[query,setQuery]=useState(''),[preview,setPreview]=useState(false);
-  const hasSample=(folder==='전체 자료'||folder==='국어')&&'샘플 학습지.pdf'.includes(query);
-  return <div className="workspace-body"><div className="section-banner"><span className="pill">자료실 데모</span><p>과목별 자료를 찾고 PDF를 바로 열어보는 공간입니다. 실제 업로드·저장소 연결은 준비 중입니다.</p></div><div className="library-layout"><nav aria-label="학습 자료 폴더">{['전체 자료','국어','영어','수학','과학'].map(f=><button key={f} className={folder===f?'chosen':''} onClick={()=>setFolder(f)}>{f}</button>)}</nav><section><div className="toolbar"><h3>{folder}</h3><input aria-label="학습 자료 검색" value={query} onChange={e=>setQuery(e.target.value)} placeholder="자료 이름 검색"/></div>{hasSample?<button className="file-card" onClick={()=>setPreview(true)}><span className="pdf-icon">PDF</span><strong>샘플 학습지.pdf</strong><small>국어 · 가상 자료 · 1페이지</small><span>클릭하여 미리보기 →</span></button>:<p className="empty">표시할 자료가 없습니다.</p>}</section></div>{preview&&<Suspense fallback={<div className="overlay"><div className="dialog"><p role="status">PDF 뷰어를 준비하는 중입니다.</p><button onClick={()=>setPreview(false)}>닫기</button></div></div>}><PdfPreview onClose={()=>setPreview(false)}/></Suspense>}</div>;
+  const [tags,setTags]=useState<string[]>([]),[tagInput,setTagInput]=useState(''),[tagError,setTagError]=useState('');
+  useEffect(()=>{let active=true;loadTags().then(tags=>{if(active)setTags(tags);}).catch(()=>{if(active)setTagError('태그를 불러오지 못했습니다.');});return()=>{active=false;};},[]);
+  const key=searchKey(query);
+  const hasSample=(folder==='전체 자료'||folder==='국어')&&('샘플 학습지.pdf'.includes(query)||tags.some(tag=>searchKey(tag).includes(key)));
+  async function updateTags(next:string[]){try{setTags(await saveTags(next));setTagError('');return true;}catch{setTagError('태그를 저장하지 못했습니다. 다시 시도하세요.');return false;}}
+  async function addTag(){const tag=searchKey(tagInput);setTagError('');if(!tag)return;if(tag.length>30||tags.length>=20){setTagError('태그는 30자 이하, 20개까지 입력하세요.');return;}if(await updateTags(tags.includes(tag)?tags:[...tags,tag]))setTagInput('');}
+  return <div className="workspace-body"><div className="section-banner"><span className="pill">자료실 데모</span><p>파일명 또는 학생 해시태그로 검색하고 PDF를 열어보세요. 태그는 학원별로 저장되며 서버 재시작 시 초기화됩니다.</p></div><div className="library-layout"><nav aria-label="학습 자료 폴더">{['전체 자료','국어','영어','수학','과학'].map(f=><button key={f} className={folder===f?'chosen':''} onClick={()=>setFolder(f)}>{f}</button>)}</nav><section><div className="toolbar"><h3>{folder}</h3><input aria-label="학습 자료 검색" value={query} onChange={e=>setQuery(e.target.value)} placeholder="파일명·해시태그 검색"/></div>{hasSample?<article className="material-item"><button className="file-card" onClick={()=>setPreview(true)}><span className="pdf-icon">PDF</span><strong>샘플 학습지.pdf</strong><small>국어 · 가상 자료 · 1페이지</small><span>클릭하여 미리보기 →</span></button><div className="material-tags">{tags.map(tag=><span key={tag}>#{tag}<button aria-label={tag+' 태그 삭제'} onClick={()=>updateTags(tags.filter(x=>x!==tag))}>×</button></span>)}</div><div className="tag-editor"><input aria-label="자료 해시태그 추가" value={tagInput} maxLength={31} placeholder="학생 태그 추가" onChange={e=>setTagInput(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addTag();}}}/><button onClick={addTag}>추가</button></div>{tagError&&<p role="alert" className="error">{tagError}</p>}</article>:<p className="empty">표시할 자료가 없습니다.</p>}</section></div>{preview&&<Suspense fallback={<div className="overlay"><div className="dialog"><p role="status">PDF 뷰어를 준비하는 중입니다.</p><button onClick={()=>setPreview(false)}>닫기</button></div></div>}><PdfPreview onClose={()=>setPreview(false)}/></Suspense>}</div>;
 }
 
 export function DocumentsPanel({load}:{load:()=>Promise<{categories:string[];files:unknown[]}>}){

@@ -2,7 +2,8 @@ package kr.miraenow.management;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
-import java.time.LocalTime;
+import java.time.*;
+import org.springframework.scheduling.annotation.Scheduled;
 import java.util.*;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.springframework.http.HttpStatus;
@@ -27,11 +28,13 @@ public class DemoController {
         Enrollment(String name,String school,String grade,List<Course> courses){this(name,school,grade,courses,"","","");}
     }
     record Student(String id, String academyId, String name, String school, String grade, List<Course> courses,
-                   String studentPhone,String parentPhone,String notes) {
-        Student(String id,String academyId,String name,String school,String grade,List<Course> courses){this(id,academyId,name,school,grade,courses,"","","");}
+                   String studentPhone,String parentPhone,String notes,int academicYear,String status) {
+        Student(String id,String academyId,String name,String school,String grade,List<Course> courses){this(id,academyId,name,school,grade,courses,"","","",2026,"ACTIVE");}
     }
     record ContactInput(@Size(max=25) @Pattern(regexp="^$|[0-9+() -]{7,25}") String studentPhone,
-        @Size(max=25) @Pattern(regexp="^$|[0-9+() -]{7,25}") String parentPhone,@Size(max=1000) String notes) {}
+        @Size(max=25) @Pattern(regexp="^$|[0-9+() -]{7,25}") String parentPhone,@Size(max=1000) String notes,@Size(max=30) String school) {
+        ContactInput(String studentPhone,String parentPhone,String notes){this(studentPhone,parentPhone,notes,null);}
+    }
     private String optional(String value){return value==null?"":value.strip();}
     record Lesson(String id, String studentId, String subject, int day, String start, String end) {}
     record ScheduleInput(@NotBlank String studentId, @NotNull @Pattern(regexp="국어|영어|수학|과학") String subject,
@@ -44,7 +47,12 @@ public class DemoController {
     private final TuitionCatalog tuitionCatalog=new TuitionCatalog();
     private final List<Student> students=new CopyOnWriteArrayList<>();
     private final List<Lesson> lessons=new CopyOnWriteArrayList<>();
-    public DemoController() {
+    private final java.util.concurrent.ConcurrentMap<String,List<String>> materialTags=new java.util.concurrent.ConcurrentHashMap<>();
+    record TagsInput(@NotNull @Size(max=20) List<@NotBlank @Size(max=30) String> tags) {}
+    private final Clock clock;
+    public DemoController(){this(Clock.system(ZoneId.of("Asia/Seoul")));}
+    DemoController(Clock clock) {
+        this.clock=clock;
         for(int i=1;i<=6;i++) {
             students.add(new Student("a-"+i,"a","가상학생 "+i,"가상고","고1",List.of(new Course("국어",360000))));
             lessons.add(new Lesson("lesson-a-"+i,"a-"+i,"국어",2,i==6?"15:00":"14:30",i==6?"18:30":"18:00"));
@@ -53,6 +61,14 @@ public class DemoController {
         students.add(new Student("b-2","b","가상학생 8","가상중","중2",List.of(new Course("영어",280000))));
         lessons.add(new Lesson("lesson-b-1","b-1","수학",6,"09:00","10:30"));
         lessons.add(new Lesson("lesson-b-2","b-2","영어",7,"10:00","12:00"));
+    }
+    @Scheduled(cron="0 0 0 * * *",zone="Asia/Seoul")
+    synchronized void progressStudents(){
+        for(int i=0;i<students.size();i++){
+            Student s=students.get(i);
+            var result=AcademicProgression.apply(s.school(),s.grade(),s.academicYear(),s.status(),LocalDate.now(clock));
+            students.set(i,new Student(s.id(),s.academyId(),s.name(),result.school(),result.grade(),s.courses(),s.studentPhone(),s.parentPhone(),s.notes(),result.academicYear(),result.status()));
+        }
     }
     private Account account(String id) {return accounts.stream().filter(a->a.id().equals(id)).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED));}
     private void fail(HttpStatus status,String message) {throw new ResponseStatusException(status,message);}
@@ -65,7 +81,7 @@ public class DemoController {
     private boolean finance(Account a) {return !a.role().equals("TEACHER");}
     private Map<String,Object> view(Student s,Account a) {
         Map<String,Object> result=new LinkedHashMap<>();
-        result.put("id",s.id());result.put("academyId",s.academyId());result.put("name",s.name());result.put("school",s.school());result.put("grade",s.grade());result.put("studentPhone",s.studentPhone());result.put("parentPhone",s.parentPhone());result.put("notes",s.notes());
+        result.put("id",s.id());result.put("academyId",s.academyId());result.put("name",s.name());result.put("school",s.school());result.put("grade",s.grade());result.put("studentPhone",s.studentPhone());result.put("parentPhone",s.parentPhone());result.put("notes",s.notes());result.put("status",s.status());result.put("academicYear",s.academicYear());result.put("schoolPending",s.school().isBlank());
         result.put("courses",s.courses().stream().map(c->{Map<String,Object> course=new LinkedHashMap<>();course.put("subject",c.subject());
             if(finance(a)){course.put("monthlyFee",c.monthlyFee());course.put("rateId",c.rateId());course.put("courseLabel",c.courseLabel());course.put("weeklyLessons",c.weeklyLessons());}return course;}).toList());
         return result;
@@ -87,7 +103,7 @@ public class DemoController {
     }
     private void requireFinance(String id,String academyId){if(!finance(authorize(id,academyId)))fail(HttpStatus.FORBIDDEN,"원비 변경은 원장·실장만 가능합니다.");}
     @GetMapping("/academies") List<Academy> academies(@RequestHeader("X-Demo-Account") String id){Account a=account(id);return academies.stream().filter(x->a.role().equals("OWNER")||x.id().equals(a.academyId())).toList();}
-    @GetMapping("/academies/{academyId}/students") List<Map<String,Object>> students(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){Account a=authorize(id,academyId);return students.stream().filter(s->s.academyId().equals(academyId)).map(s->view(s,a)).toList();}
+    @GetMapping("/academies/{academyId}/students") List<Map<String,Object>> students(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){Account a=authorize(id,academyId);progressStudents();return students.stream().filter(s->s.academyId().equals(academyId)).map(s->view(s,a)).toList();}
     @PostMapping("/academies/{academyId}/students") @ResponseStatus(HttpStatus.CREATED)
     Map<String,Object> create(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody Enrollment input){
         Account a=authorize(id,academyId);
@@ -99,19 +115,33 @@ public class DemoController {
                 .orElseThrow(()->new ResponseStatusException(HttpStatus.BAD_REQUEST,"학년·과목에 맞는 원비표를 다시 선택하세요."));
             return new Course(c.subject(),c.monthlyFee(),rate.id(),rate.course(),rate.weeklyLessons());
         }).toList();
-        Student s=new Student(UUID.randomUUID().toString(),academyId,input.name().strip(),input.school().strip(),input.grade(),courses,optional(input.studentPhone()),optional(input.parentPhone()),optional(input.notes()));students.add(s);return view(s,a);
+        Student s=new Student(UUID.randomUUID().toString(),academyId,input.name().strip(),input.school().strip(),input.grade(),courses,optional(input.studentPhone()),optional(input.parentPhone()),optional(input.notes()),AcademicProgression.academicYear(LocalDate.now(clock)),"ACTIVE");students.add(s);
+        progressStudents();
+        return view(students.stream().filter(x->x.id().equals(s.id())).findFirst().orElseThrow(),a);
+
     }
     @PutMapping("/academies/{academyId}/students/{studentId}/contact")
     synchronized Map<String,Object> updateContact(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String studentId,@Valid @RequestBody ContactInput input){
-        requireFinance(id,academyId);
+        requireFinance(id,academyId);progressStudents();
         for(int i=0;i<students.size();i++){
             Student previous=students.get(i);
             if(previous.id().equals(studentId)&&previous.academyId().equals(academyId)){
-                Student updated=new Student(previous.id(),previous.academyId(),previous.name(),previous.school(),previous.grade(),previous.courses(),optional(input.studentPhone()),optional(input.parentPhone()),optional(input.notes()));
+                Student updated=new Student(previous.id(),previous.academyId(),previous.name(),input.school()==null?previous.school():input.school().strip(),previous.grade(),previous.courses(),optional(input.studentPhone()),optional(input.parentPhone()),optional(input.notes()),previous.academicYear(),previous.status());
                 students.set(i,updated);return view(updated,account(id));
             }
         }
         throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    }
+    @GetMapping("/academies/{academyId}/materials/sample/tags")
+    List<String> materialTags(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
+        authorize(id,academyId);return materialTags.getOrDefault(academyId,List.of("가상학생1"));
+    }
+    @PutMapping("/academies/{academyId}/materials/sample/tags")
+    List<String> saveMaterialTags(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody TagsInput input){
+        authorize(id,academyId);
+        List<String> tags=input.tags().stream().map(t->t.replaceAll("[\\s#]", "").toLowerCase(Locale.ROOT)).distinct().toList();
+        if(tags.stream().anyMatch(String::isBlank))fail(HttpStatus.BAD_REQUEST,"태그 내용을 입력하세요.");
+        materialTags.put(academyId,tags);return tags;
     }
     @GetMapping("/academies/{academyId}/documents")
     Map<String,Object> documents(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
@@ -119,12 +149,13 @@ public class DemoController {
         return Map.of("categories",List.of("사업자 등록증","날인·인감","계약서","이수증","기타 서류"),"files",List.of());
     }
     @GetMapping("/academies/{academyId}/lessons") List<Lesson> lessons(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
-        authorize(id,academyId);Set<String> allowed=new HashSet<>();students.stream().filter(s->s.academyId().equals(academyId)).forEach(s->allowed.add(s.id()));return lessons.stream().filter(l->allowed.contains(l.studentId())).toList();
+        authorize(id,academyId);progressStudents();Set<String> allowed=new HashSet<>();students.stream().filter(s->s.academyId().equals(academyId)&&s.status().equals("ACTIVE")).forEach(s->allowed.add(s.id()));return lessons.stream().filter(l->allowed.contains(l.studentId())).toList();
     }
     @PostMapping("/academies/{academyId}/lessons") @ResponseStatus(HttpStatus.CREATED)
     synchronized Lesson schedule(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody ScheduleInput input){
-        authorize(id,academyId);
+        authorize(id,academyId);progressStudents();
         Student student=students.stream().filter(s->s.academyId().equals(academyId)&&s.id().equals(input.studentId())).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if(!student.status().equals("ACTIVE"))fail(HttpStatus.BAD_REQUEST,"졸업생은 수업에 배정할 수 없습니다.");
         if(student.courses().stream().noneMatch(c->c.subject().equals(input.subject())))fail(HttpStatus.BAD_REQUEST,"수강 중인 과목을 선택하세요.");
         LocalTime start=LocalTime.parse(input.start()),end=LocalTime.parse(input.end());
         if(!end.isAfter(start)||start.isBefore(LocalTime.of(9,0))||end.isAfter(LocalTime.of(22,0)))fail(HttpStatus.BAD_REQUEST,"09~22시 사이 시작·종료 시간을 확인하세요.");

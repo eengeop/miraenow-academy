@@ -57,9 +57,14 @@ public class DemoController {
     private final java.util.concurrent.ConcurrentMap<String,List<String>> materialTags=new java.util.concurrent.ConcurrentHashMap<>();
     record TagsInput(@NotNull @Size(max=20) List<@NotBlank @Size(max=30) String> tags) {}
     private final Clock clock;
-    public DemoController(){this(Clock.system(ZoneId.of("Asia/Seoul")));}
-    DemoController(Clock clock) {
+    private final TimetableStore timetableStore;
+    public DemoController(){this(Clock.system(ZoneId.of("Asia/Seoul")),null);}
+    @org.springframework.beans.factory.annotation.Autowired
+    public DemoController(@org.springframework.beans.factory.annotation.Value("${miraenow.data-dir:private/management}") String directory){this(Clock.system(ZoneId.of("Asia/Seoul")),java.nio.file.Path.of(directory,"timetable.json"));}
+    DemoController(Clock clock){this(clock,null);}
+    DemoController(Clock clock,java.nio.file.Path storage) {
         this.clock=clock;
+        this.timetableStore=new TimetableStore(storage);
         for(int i=1;i<=6;i++) {
             students.add(new Student("a-"+i,"a","가상학생 "+i,"가상고","고1",List.of(new Course("국어",360000))));
             lessons.add(new Lesson("lesson-a-"+i,"a-"+i,"국어",2,i==6?"15:00":"14:30",i==6?"18:30":"18:00"));
@@ -74,14 +79,21 @@ public class DemoController {
             return new Lesson(l.id(),l.studentId(),l.subject(),l.day(),l.start(),l.end(),sector,
                 TeachingAssignments.primary(s.academyId(),s.grade(),l.subject()),TeachingAssignments.defaultFacilitator(s.academyId(),s.grade(),l.subject(),sector),null);
         });
+        var loaded=timetableStore.loaded();
+        if(loaded!=null){students.clear();students.addAll(loaded.students());lessons.clear();lessons.addAll(loaded.lessons());}
     }
+    private void checkpoint(){timetableStore.checkpoint(clock,students,lessons);}
+    @Scheduled(cron="59 59 23 L * *",zone="Asia/Seoul")
+    synchronized void archiveMonth(){checkpoint();}
     @Scheduled(cron="0 0 0 * * *",zone="Asia/Seoul")
     synchronized void progressStudents(){
+        checkpoint();
         for(int i=0;i<students.size();i++){
             Student s=students.get(i);
             var result=AcademicProgression.apply(s.school(),s.grade(),s.academicYear(),s.status(),LocalDate.now(clock));
             students.set(i,new Student(s.id(),s.academyId(),s.name(),result.school(),result.grade(),s.courses(),s.studentPhone(),s.parentPhone(),s.notes(),result.academicYear(),result.status()));
         }
+        checkpoint();
     }
     private Account account(String id) {return accounts.stream().filter(a->a.id().equals(id)).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED));}
     private void fail(HttpStatus status,String message) {throw new ResponseStatusException(status,message);}
@@ -148,7 +160,7 @@ public class DemoController {
             Student previous=students.get(i);
             if(previous.id().equals(studentId)&&previous.academyId().equals(academyId)){
                 Student updated=new Student(previous.id(),previous.academyId(),previous.name(),input.school()==null?previous.school():input.school().strip(),previous.grade(),previous.courses(),optional(input.studentPhone()),optional(input.parentPhone()),optional(input.notes()),previous.academicYear(),previous.status());
-                students.set(i,updated);return view(updated,account(id));
+                students.set(i,updated);checkpoint();return view(updated,account(id));
             }
         }
         throw new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -176,11 +188,30 @@ public class DemoController {
     @GetMapping("/academies/{academyId}/lessons") List<Lesson> lessons(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
         authorize(id,academyId);progressStudents();Set<String> allowed=new HashSet<>();students.stream().filter(s->s.academyId().equals(academyId)&&s.status().equals("ACTIVE")).forEach(s->allowed.add(s.id()));return lessons.stream().filter(l->allowed.contains(l.studentId())).toList();
     }
+    @GetMapping("/academies/{academyId}/timetables")
+    Map<String,Object> timetableMonths(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
+        authorize(id,academyId);progressStudents();
+        String month=YearMonth.from(TimetableStore.seoul(clock)).toString();
+        return Map.of("month",month,"name",TimetableStore.name(month),"archives",timetableStore.snapshots(academyId).stream().map(s->Map.of("month",s.month(),"name",s.name(),"capturedAt",s.capturedAt(),"source",s.source())).toList());
+    }
+    @GetMapping("/academies/{academyId}/timetables/{month}")
+    TimetableStore.Snapshot archivedTimetable(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String month){
+        authorize(id,academyId);progressStudents();
+        return timetableStore.snapshots(academyId).stream().filter(s->s.month().equals(month)).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"보관된 시간표가 없습니다."));
+    }
+    @PutMapping("/academies/{academyId}/lessons/{lessonId}")
+    synchronized Lesson editLesson(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String lessonId,@Valid @RequestBody ScheduleInput input){
+        Lesson old=lessons(id,academyId).stream().filter(l->l.id().equals(lessonId)).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if(!old.studentId().equals(input.studentId())||!old.subject().equals(input.subject()))fail(HttpStatus.BAD_REQUEST,"기존 학생과 과목의 배정만 수정할 수 있습니다.");
+        Lesson proposed=prepareLesson(academyId,input,lessons.stream().filter(l->!l.id().equals(lessonId)).toList());
+        Lesson updated=new Lesson(old.id(),old.studentId(),old.subject(),proposed.day(),proposed.start(),proposed.end(),old.sector(),old.primaryTeacher(),old.facilitator(),old.color());
+        lessons.replaceAll(l->l.id().equals(lessonId)?updated:l);checkpoint();return updated;
+    }
     @PostMapping("/academies/{academyId}/lessons") @ResponseStatus(HttpStatus.CREATED)
     synchronized Lesson schedule(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody ScheduleInput input){
         authorize(id,academyId);progressStudents();
         Lesson lesson=prepareLesson(academyId,input,lessons);
-        lessons.add(lesson);return lesson;
+        lessons.add(lesson);checkpoint();return lesson;
     }
     @PostMapping("/academies/{academyId}/lessons/batch") @ResponseStatus(HttpStatus.CREATED)
     synchronized List<Lesson> scheduleBatch(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody ScheduleBatch input){
@@ -194,7 +225,7 @@ public class DemoController {
         for(ScheduleInput request:requests){
             Lesson lesson=prepareLesson(academyId,request,occupied);prepared.add(lesson);occupied.add(lesson);
         }
-        lessons.addAll(prepared);return List.copyOf(prepared);
+        lessons.addAll(prepared);checkpoint();return List.copyOf(prepared);
     }
     private Lesson prepareLesson(String academyId,ScheduleInput input,List<Lesson> occupied){
         Student student=students.stream().filter(s->s.academyId().equals(academyId)&&s.id().equals(input.studentId())).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
@@ -213,6 +244,6 @@ public class DemoController {
     }
     @DeleteMapping("/academies/{academyId}/lessons/{lessonId}") @ResponseStatus(HttpStatus.NO_CONTENT)
     synchronized void unschedule(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String lessonId){
-        if(lessons(id,academyId).stream().noneMatch(l->l.id().equals(lessonId)))fail(HttpStatus.NOT_FOUND,"일정을 찾을 수 없습니다.");lessons.removeIf(l->l.id().equals(lessonId));
+        if(lessons(id,academyId).stream().noneMatch(l->l.id().equals(lessonId)))fail(HttpStatus.NOT_FOUND,"일정을 찾을 수 없습니다.");lessons.removeIf(l->l.id().equals(lessonId));checkpoint();
     }
 }

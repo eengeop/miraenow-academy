@@ -1,14 +1,22 @@
 import {lazy,Suspense,useEffect,useRef,useState} from 'react';
 import {studentLabel,searchKey} from './studentLabel';
+import {addMessageRecipients,recipientLabel} from './messageRecipients';
+import type {QueuedRecipient} from './messageRecipients';
 const PdfPreview=lazy(()=>import('./PdfPreview'));
 type Recipient={id:string;name:string;school:string;grade:string;studentPhone:string;parentPhone:string};
 
 export function MessagesPanel({students}:{students:Recipient[]}) {
   const [text,setText]=useState(''),[query,setQuery]=useState(''),[targets,setTargets]=useState(['학부모']);
   const [selected,setSelected]=useState<string[]>([]),[images,setImages]=useState<{name:string;url:string}[]>([]),[error,setError]=useState('');
+  const [recipients,setRecipients]=useState<QueuedRecipient[]>([]),[recipientNotice,setRecipientNotice]=useState('');
   const urls=useRef(new Set<string>());
   useEffect(()=>()=>{urls.current.forEach(url=>URL.revokeObjectURL(url));},[]);
   const filtered=students.filter(s=>searchKey(s.name+' '+s.school+' '+s.grade).includes(searchKey(query)));
+  function addRecipients(){
+    const added=addMessageRecipients(recipients,students.filter(student=>selected.includes(student.id)),targets);
+    setRecipients(added.recipients);setSelected([]);
+    setRecipientNotice(`발송인원 명단에 반영했습니다${added.missing?' · 연락처 미등록 '+added.missing+'건 제외':''}`);
+  }
   function attach(files:FileList|null){
     setError('');if(!files)return;
     const incoming=Array.from(files);
@@ -18,8 +26,8 @@ export function MessagesPanel({students}:{students:Recipient[]}) {
   }
   return <div className="workspace-body"><div className="section-banner"><span className="pill">발송 업체 미연결</span><p>사진 첨부와 메시지를 준비하는 화면입니다. 실제 문자·사진 발송과 예약은 아직 지원하지 않습니다.</p></div>
     <div className="message-layout"><section><h3>받는 사람</h3><fieldset className="recipient-targets"><legend>수신 대상 · 복수 선택</legend>{['학생','학부모'].map(t=><label key={t}><input type="checkbox" checked={targets.includes(t)} onChange={e=>setTargets(all=>e.target.checked?[...all,t]:all.filter(x=>x!==t))}/>{t}</label>)}</fieldset><input className="recipient-search" aria-label="수신 학생 검색" placeholder="이름·학교·학년 검색 (예: 중1, 고1)" value={query} onChange={e=>setQuery(e.target.value)}/>
-      <div className="recipient-list">{filtered.map(s=><label key={s.id}><input type="checkbox" checked={selected.includes(s.id)} onChange={e=>setSelected(all=>e.target.checked?[...all,s.id]:all.filter(id=>id!==s.id))}/><span><strong>{s.name}</strong><small>{studentLabel(s)}</small>{targets.map(t=><small key={t}>{t}: {(t==='학부모'?s.parentPhone:s.studentPhone)||'연락처 미등록'}</small>)}</span></label>)}{!filtered.length&&<p className="empty">검색 결과가 없습니다.</p>}</div></section>
-      <section className="message-compose"><h3>메시지 작성</h3><label>내용<textarea aria-label="메시지 내용" value={text} onChange={e=>setText(e.target.value)} placeholder="학원 안내 내용을 작성해 보세요." maxLength={2000}/></label><p className="muted">{text.length}자 · 학생 {selected.length}명 선택 · 수신 대상 {targets.join('·')||'미선택'}</p>
+      <div className="recipient-list">{filtered.map(s=><label key={s.id}><input type="checkbox" checked={selected.includes(s.id)} onChange={e=>setSelected(all=>e.target.checked?[...all,s.id]:all.filter(id=>id!==s.id))}/><span><strong>{s.name}</strong><small>{studentLabel(s)}</small>{targets.map(t=><small key={t}>{t}: {(t==='학부모'?s.parentPhone:s.studentPhone)||'연락처 미등록'}</small>)}</span></label>)}{!filtered.length&&<p className="empty">검색 결과가 없습니다.</p>}</div><button className="primary add-recipients" disabled={!selected.length||!targets.length} onClick={addRecipients}>발송인원추가</button><p className="fee-help">선택 후 추가 버튼을 눌러 발송인원 명단에 넣으세요. 연락처가 없는 대상은 제외됩니다.</p></section>
+      <section className="message-compose"><div className="recipient-queue"><div><h3>발송인원 명단 · {recipients.length}명</h3><button disabled={!recipients.length} onClick={()=>{setRecipients([]);setRecipientNotice('발송인원 명단을 비웠습니다.');}}>전체 비우기</button></div>{!recipients.length?<p className="muted">왼쪽에서 대상을 선택한 후 발송인원추가를 눌러 주세요.</p>:<ul>{recipients.map(recipient=><li key={recipient.key}><span>{recipientLabel(recipient)}</span><button aria-label={`${recipientLabel(recipient)} 명단에서 제거`} onClick={()=>setRecipients(all=>all.filter(item=>item.key!==recipient.key))}>제거</button></li>)}</ul>}{recipientNotice&&<p role="status" className="fee-help">{recipientNotice}</p>}</div><h3>메시지 작성</h3><label>내용<textarea aria-label="메시지 내용" value={text} onChange={e=>setText(e.target.value)} placeholder="학원 안내 내용을 작성해 보세요." maxLength={2000}/></label><p className="muted">{text.length}자 · 발송인원 명단 {recipients.length}명 · 추가 대기 학생 {selected.length}명</p>
       <label className="image-upload">사진 첨부<input type="file" accept="image/png,image/jpeg,image/webp" multiple aria-label="메시지 사진 첨부" onChange={e=>{attach(e.target.files);e.target.value='';}}/></label><small className="muted">데모: 3장까지, 장당 5MB 이하 · 기기에서만 미리보기</small>{error&&<p role="alert" className="error">{error}</p>}
       <div className="attachment-grid">{images.map(img=><div key={img.url}><img src={img.url} alt={img.name}/><button aria-label={img.name+' 첨부 제거'} onClick={()=>{URL.revokeObjectURL(img.url);urls.current.delete(img.url);setImages(all=>all.filter(x=>x.url!==img.url));}}>제거</button></div>)}</div>
       <div className="message-preview"><small>미리보기{images.length?' · 사진 '+images.length+'장':''}</small><p>{text||'작성한 내용이 여기에 표시됩니다.'}</p></div><button className="primary" disabled>발송 기능 준비 중</button><p className="fee-help">내용·사진은 전송되지 않으며 이 화면에서만 유지됩니다.</p></section>

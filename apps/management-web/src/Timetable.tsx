@@ -13,9 +13,9 @@ const minutes=(time:string)=>Number(time.slice(0,2))*60+Number(time.slice(3));
 const rowHeight=42, scale=rowHeight/30;
 const slots=Array.from({length:27},(_,i)=>`${String(9+Math.floor(i/2)).padStart(2,'0')}:${i%2?'30':'00'}`);
 const today=()=>['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].indexOf(new Intl.DateTimeFormat('en-US',{weekday:'short',timeZone:'Asia/Seoul'}).format(new Date()))+1;
-export function Timetable({students,lessons,sectors,week,busy,loading,onRemove,onAdd}:{
-  students:ScheduleStudent[];lessons:ScheduledLesson[];sectors:string[];week:WeeklyDay[];busy:boolean;loading:boolean;
-  onRemove:(lesson:ScheduledLesson)=>Promise<void>;onAdd:()=>void;
+export function Timetable({students,lessons,sectors,week,loading,onEdit,onAdd,readOnly=false,title}:{
+  students:ScheduleStudent[];lessons:ScheduledLesson[];sectors:string[];week:WeeklyDay[];loading:boolean;readOnly?:boolean;title:string;
+  onEdit:(lesson:ScheduledLesson)=>void;onAdd:()=>void;
 }){
   const [view,setView]=useState('day'),[day,setDay]=useState(today),[student,setStudent]=useState('');
   const [subject,setSubject]=useState(''),[sector,setSector]=useState(''),[full,setFull]=useState(false);
@@ -41,13 +41,14 @@ export function Timetable({students,lessons,sectors,week,busy,loading,onRemove,o
   const showDetail=(ids:string[],button:HTMLButtonElement)=>{opener.current=button;setDetailIds(ids);};
   const studentName=(id:string)=>students.find(s=>s.id===id)?.name||'학생';
   return <div className={'timetable-workspace'+(full?' is-fullscreen':'')}>
+    <div className="timetable-current-title"><strong>{title}</strong>{readOnly&&<span>보관 사본</span>}</div>
     <div className="timetable-controls">
       <div className="view-switch" aria-label="시간표 보기 방식">{[['day','일간'],['week','주간']].map(([value,label])=><button key={value} aria-pressed={view===value} className={view===value?'chosen-view':''} onClick={()=>setView(value)}>{label}</button>)}</div>
       <StudentPicker students={students} value={student} onChange={setStudent}/>
       <label>과목<select aria-label="시간표 과목" value={subject} onChange={e=>{setSubject(e.target.value);setSector('');}}><option value="">전체 과목</option>{['국어','영어','수학','과학'].map(s=><option key={s}>{s}</option>)}</select></label>
       <label>섹터<select aria-label="시간표 섹터" value={sector} onChange={e=>setSector(e.target.value)}><option value="">전체 섹터</option>{sectors.map(s=><option key={s}>{s}</option>)}</select></label>
       <button aria-pressed={full} onClick={()=>setFull(!full)}>{full?'전체 화면 닫기':'전체 화면'}</button>
-      {full&&<button className="primary" disabled={loading||!students.length} onClick={onAdd}>＋ 수업 배정</button>}
+      {!readOnly&&<button className="primary" disabled={loading||!students.length} onClick={onAdd}>＋ 수업 배정</button>}
     </div>
     <div className="timetable-daybar">{view==='day'?<div className="weekday-buttons" aria-label="요일 선택">{days.map((d,i)=><button key={d} aria-pressed={day===i+1} className={day===i+1?'chosen-view':''} onClick={()=>setDay(i+1)}>{d}<span>요일</span></button>)}<button onClick={()=>setDay(today())}>오늘</button></div>:<strong>주간 시간표 · 요일 범위 선택</strong>}<span className="muted">수업을 누르면 학생별 시간을 확인할 수 있어요.</span></div>
     {view==='week'?<WeeklyTimetable week={week} lessons={visible} students={students} onOpen={showDetail}/>:<div className="sector-scroll" role="region" aria-label="시간표 가로 세로 스크롤" tabIndex={0}>
@@ -76,7 +77,7 @@ export function Timetable({students,lessons,sectors,week,busy,loading,onRemove,o
       const first=buttons[0],last=buttons[buttons.length-1];
       if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}
       else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}
-    }}><h2>{detail[0].sector} · {detail[0].subject}</h2><p>기본 담당: {detail[0].primaryTeacher}<br/>이번 수업 진행: {detail[0].facilitator}</p><p className="muted">같은 섹터에서 시간이 겹치는 배정을 묶어 보여줍니다.</p><div className="lesson-attendance">{detail.map(l=><article key={l.id}><div><strong>{studentName(l.studentId)}</strong><small>{studentLabel(students.find(s=>s.id===l.studentId)!)} · {days[l.day-1]} {l.start}–{l.end}</small></div><button disabled={busy} onClick={()=>onRemove(l)}>배정 해제</button></article>)}</div><footer><button ref={closeButton} onClick={()=>setDetailIds([])}>닫기</button></footer></section></div>}
+    }}><h2>{detail[0].sector} · {detail[0].subject}</h2><p>기본 담당: {detail[0].primaryTeacher}<br/>이번 수업 진행: {detail[0].facilitator}</p><p className="muted">같은 섹터에서 시간이 겹치는 배정을 묶어 보여줍니다.</p><div className="lesson-attendance">{detail.map(l=><article key={l.id}><div><strong>{studentName(l.studentId)}</strong><small>{studentLabel(students.find(s=>s.id===l.studentId)!)} · {days[l.day-1]} {l.start}–{l.end}</small></div><button disabled={readOnly} onClick={()=>{setDetailIds([]);onEdit(l);}}>수정</button></article>)}</div><footer><button ref={closeButton} onClick={()=>setDetailIds([])}>닫기</button></footer></section></div>}
   </div>;
 }
 

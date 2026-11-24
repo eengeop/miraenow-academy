@@ -47,6 +47,7 @@ public class DemoController {
         ScheduleInput(String studentId,String subject,int day,String start,String end,String sector,String facilitator){this(studentId,subject,day,start,end,sector,facilitator,null);}
         ScheduleInput(String studentId,String subject,int day,String start,String end){this(studentId,subject,day,start,end,null,null,null);}
     }
+    record ScheduleBatch(@NotEmpty @Size(max=7) List<@NotNull @Valid ScheduleInput> lessons) {}
     private final List<Account> accounts=List.of(new Account("owner","가상 원장","OWNER",null),
         new Account("manager-a","A학원 가상 실장","MANAGER","a"),new Account("teacher-b","B학원 가상 선생님","TEACHER","b"));
     private final List<Academy> academies=List.of(new Academy("a","가상 A학원"),new Academy("b","가상 B학원"));
@@ -84,6 +85,11 @@ public class DemoController {
     }
     private Account account(String id) {return accounts.stream().filter(a->a.id().equals(id)).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED));}
     private void fail(HttpStatus status,String message) {throw new ResponseStatusException(status,message);}
+    @ExceptionHandler(ResponseStatusException.class)
+    org.springframework.http.ResponseEntity<Map<String,String>> businessError(ResponseStatusException error){
+        String message=error.getReason()==null?"요청을 완료하지 못했습니다. 입력과 접근 권한을 확인하세요.":error.getReason();
+        return org.springframework.http.ResponseEntity.status(error.getStatusCode()).body(Map.of("message",message));
+    }
     private Account authorize(String id,String academyId) {
         Account a=account(id);
         if(!a.role().equals("OWNER")&&!academyId.equals(a.academyId())) fail(HttpStatus.FORBIDDEN,"소속 학원만 접근할 수 있습니다.");
@@ -173,22 +179,40 @@ public class DemoController {
     @PostMapping("/academies/{academyId}/lessons") @ResponseStatus(HttpStatus.CREATED)
     synchronized Lesson schedule(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody ScheduleInput input){
         authorize(id,academyId);progressStudents();
+        Lesson lesson=prepareLesson(academyId,input,lessons);
+        lessons.add(lesson);return lesson;
+    }
+    @PostMapping("/academies/{academyId}/lessons/batch") @ResponseStatus(HttpStatus.CREATED)
+    synchronized List<Lesson> scheduleBatch(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody ScheduleBatch input){
+        authorize(id,academyId);progressStudents();
+        List<ScheduleInput> requests=input.lessons();
+        if(requests.stream().map(ScheduleInput::studentId).distinct().count()!=1||requests.stream().map(ScheduleInput::subject).distinct().count()!=1)
+            fail(HttpStatus.BAD_REQUEST,"한 학생의 한 과목씩 배정하세요.");
+        if(requests.stream().map(ScheduleInput::day).distinct().count()!=requests.size())fail(HttpStatus.BAD_REQUEST,"같은 요일은 한 번만 선택하세요.");
+        List<Lesson> prepared=new ArrayList<>();
+        List<Lesson> occupied=new ArrayList<>(lessons);
+        for(ScheduleInput request:requests){
+            Lesson lesson=prepareLesson(academyId,request,occupied);prepared.add(lesson);occupied.add(lesson);
+        }
+        lessons.addAll(prepared);return List.copyOf(prepared);
+    }
+    private Lesson prepareLesson(String academyId,ScheduleInput input,List<Lesson> occupied){
         Student student=students.stream().filter(s->s.academyId().equals(academyId)&&s.id().equals(input.studentId())).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
         if(!student.status().equals("ACTIVE"))fail(HttpStatus.BAD_REQUEST,"졸업생은 수업에 배정할 수 없습니다.");
         if(student.courses().stream().noneMatch(c->c.subject().equals(input.subject())))fail(HttpStatus.BAD_REQUEST,"수강 중인 과목을 선택하세요.");
         LocalTime start=LocalTime.parse(input.start()),end=LocalTime.parse(input.end());
         if(!end.isAfter(start)||start.isBefore(LocalTime.of(9,0))||end.isAfter(LocalTime.of(22,30)))fail(HttpStatus.BAD_REQUEST,"09~22:30 사이 시작·종료 시간을 확인하세요.");
-        if(lessons.stream().anyMatch(l->l.studentId().equals(input.studentId())&&l.day()==input.day()&&l.start().compareTo(input.end())<0&&l.end().compareTo(input.start())>0))fail(HttpStatus.CONFLICT,"학생의 다른 수업과 시간이 겹칩니다.");
+        if(occupied.stream().anyMatch(l->l.studentId().equals(input.studentId())&&l.day()==input.day()&&l.start().compareTo(input.end())<0&&l.end().compareTo(input.start())>0))fail(HttpStatus.CONFLICT,List.of("월","화","수","목","금","토","일").get(input.day()-1)+"요일: 학생의 다른 수업과 시간이 겹칩니다.");
         String sector=optional(input.sector());
         if(sector.isBlank())sector=TeachingAssignments.defaultSector(academyId,student.grade(),input.subject());
         if(!TeachingAssignments.options(academyId,input.subject()).contains(sector))fail(HttpStatus.BAD_REQUEST,"과목에 맞는 시간표 섹터를 선택하세요.");
         String facilitator=optional(input.facilitator());
         if(facilitator.isBlank())facilitator=TeachingAssignments.defaultFacilitator(academyId,student.grade(),input.subject(),sector);
         Lesson lesson=new Lesson(UUID.randomUUID().toString(),student.id(),input.subject(),input.day(),input.start(),input.end(),
-            sector,TeachingAssignments.primary(academyId,student.grade(),input.subject()),facilitator,input.color()==null?null:input.color().toLowerCase(Locale.ROOT));lessons.add(lesson);return lesson;
+            sector,TeachingAssignments.primary(academyId,student.grade(),input.subject()),facilitator,input.color()==null?null:input.color().toLowerCase(Locale.ROOT));return lesson;
     }
     @DeleteMapping("/academies/{academyId}/lessons/{lessonId}") @ResponseStatus(HttpStatus.NO_CONTENT)
-    void unschedule(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String lessonId){
+    synchronized void unschedule(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String lessonId){
         if(lessons(id,academyId).stream().noneMatch(l->l.id().equals(lessonId)))fail(HttpStatus.NOT_FOUND,"일정을 찾을 수 없습니다.");lessons.removeIf(l->l.id().equals(lessonId));
     }
 }

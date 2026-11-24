@@ -70,8 +70,10 @@ function App(){
        const data=await api(`/academies/${academy}/students`,{method:'POST',body:JSON.stringify({name:f.get('name'),school:f.get('school'),grade:f.get('grade'),studentPhone:f.get('studentPhone'),parentPhone:f.get('parentPhone'),notes:f.get('notes'),courses:chosen.map(subject=>({subject,monthlyFee:Number(f.get('fee-'+subject)),rateId:f.get('rate-'+subject)||null}))})});
        setStudents(s=>[...s,data]);setNotice('학생을 등록했습니다. 수업 시간은 시간표에서 별도로 배정해 주세요.');
      }else{
-       const data=await api(`/academies/${academy}/lessons`,{method:'POST',body:JSON.stringify({studentId:f.get('studentId'),subject:f.get('subject'),day:Number(f.get('day')),start:f.get('start'),end:f.get('end'),sector:f.get('sector'),facilitator:f.get('facilitator'),color:f.get('color')||null})});
-       setLessons(s=>[...s,data]);setNotice('수업을 배정했습니다. 전체·학생별 시간표에 반영됐어요.');
+       const lessonDays=f.getAll('lessonDays').map(Number);
+       if(!lessonDays.length)throw new Error('수업 요일을 한 개 이상 선택하세요.');
+       const data=await api(`/academies/${academy}/lessons/batch`,{method:'POST',body:JSON.stringify({lessons:lessonDays.map(day=>({studentId:f.get('studentId'),subject:f.get('subject'),day,start:f.get('start-'+day),end:f.get('end-'+day),sector:f.get('sector'),facilitator:f.get('facilitator'),color:f.get('color')||null}))})});
+       setLessons(s=>[...s,...data]);setNotice(`${data.length}개 요일의 수업을 배정했습니다. 전체·학생별 시간표에 반영됐어요.`);
      }
      setForm(null);
    }catch(e){setError((e as Error).message)}finally{setBusy(false)}

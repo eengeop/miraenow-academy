@@ -25,4 +25,3 @@ export function groupLessons(lessons:ScheduledLesson[]):{groups:Group[];columns:
   }
   return {groups,columns:Math.max(1,ends.length)};
 }
-

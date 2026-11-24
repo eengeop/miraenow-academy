@@ -20,8 +20,19 @@ public class DemoController {
     }
     record Enrollment(@NotBlank @Size(max=30) String name, @NotBlank @Size(max=30) String school,
         @NotNull @Pattern(regexp="초[1-6]|중[1-3]|고[1-3]") String grade,
-        @NotEmpty @Size(max=4) List<@Valid Course> courses) {}
-    record Student(String id, String academyId, String name, String school, String grade, List<Course> courses) {}
+        @NotEmpty @Size(max=4) List<@Valid Course> courses,
+        @Size(max=25) @Pattern(regexp="^$|[0-9+() -]{7,25}") String studentPhone,
+        @Size(max=25) @Pattern(regexp="^$|[0-9+() -]{7,25}") String parentPhone,
+        @Size(max=1000) String notes) {
+        Enrollment(String name,String school,String grade,List<Course> courses){this(name,school,grade,courses,"","","");}
+    }
+    record Student(String id, String academyId, String name, String school, String grade, List<Course> courses,
+                   String studentPhone,String parentPhone,String notes) {
+        Student(String id,String academyId,String name,String school,String grade,List<Course> courses){this(id,academyId,name,school,grade,courses,"","","");}
+    }
+    record ContactInput(@Size(max=25) @Pattern(regexp="^$|[0-9+() -]{7,25}") String studentPhone,
+        @Size(max=25) @Pattern(regexp="^$|[0-9+() -]{7,25}") String parentPhone,@Size(max=1000) String notes) {}
+    private String optional(String value){return value==null?"":value.strip();}
     record Lesson(String id, String studentId, String subject, int day, String start, String end) {}
     record ScheduleInput(@NotBlank String studentId, @NotNull @Pattern(regexp="국어|영어|수학|과학") String subject,
         @Min(1) @Max(7) int day,
@@ -54,7 +65,7 @@ public class DemoController {
     private boolean finance(Account a) {return !a.role().equals("TEACHER");}
     private Map<String,Object> view(Student s,Account a) {
         Map<String,Object> result=new LinkedHashMap<>();
-        result.put("id",s.id());result.put("academyId",s.academyId());result.put("name",s.name());result.put("school",s.school());result.put("grade",s.grade());
+        result.put("id",s.id());result.put("academyId",s.academyId());result.put("name",s.name());result.put("school",s.school());result.put("grade",s.grade());result.put("studentPhone",s.studentPhone());result.put("parentPhone",s.parentPhone());result.put("notes",s.notes());
         result.put("courses",s.courses().stream().map(c->{Map<String,Object> course=new LinkedHashMap<>();course.put("subject",c.subject());
             if(finance(a)){course.put("monthlyFee",c.monthlyFee());course.put("rateId",c.rateId());course.put("courseLabel",c.courseLabel());course.put("weeklyLessons",c.weeklyLessons());}return course;}).toList());
         return result;
@@ -88,7 +99,24 @@ public class DemoController {
                 .orElseThrow(()->new ResponseStatusException(HttpStatus.BAD_REQUEST,"학년·과목에 맞는 원비표를 다시 선택하세요."));
             return new Course(c.subject(),c.monthlyFee(),rate.id(),rate.course(),rate.weeklyLessons());
         }).toList();
-        Student s=new Student(UUID.randomUUID().toString(),academyId,input.name().strip(),input.school().strip(),input.grade(),courses);students.add(s);return view(s,a);
+        Student s=new Student(UUID.randomUUID().toString(),academyId,input.name().strip(),input.school().strip(),input.grade(),courses,optional(input.studentPhone()),optional(input.parentPhone()),optional(input.notes()));students.add(s);return view(s,a);
+    }
+    @PutMapping("/academies/{academyId}/students/{studentId}/contact")
+    synchronized Map<String,Object> updateContact(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String studentId,@Valid @RequestBody ContactInput input){
+        requireFinance(id,academyId);
+        for(int i=0;i<students.size();i++){
+            Student previous=students.get(i);
+            if(previous.id().equals(studentId)&&previous.academyId().equals(academyId)){
+                Student updated=new Student(previous.id(),previous.academyId(),previous.name(),previous.school(),previous.grade(),previous.courses(),optional(input.studentPhone()),optional(input.parentPhone()),optional(input.notes()));
+                students.set(i,updated);return view(updated,account(id));
+            }
+        }
+        throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    }
+    @GetMapping("/academies/{academyId}/documents")
+    Map<String,Object> documents(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
+        requireFinance(id,academyId);
+        return Map.of("categories",List.of("사업자 등록증","날인·인감","계약서","이수증","기타 서류"),"files",List.of());
     }
     @GetMapping("/academies/{academyId}/lessons") List<Lesson> lessons(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
         authorize(id,academyId);Set<String> allowed=new HashSet<>();students.stream().filter(s->s.academyId().equals(academyId)).forEach(s->allowed.add(s.id()));return lessons.stream().filter(l->allowed.contains(l.studentId())).toList();

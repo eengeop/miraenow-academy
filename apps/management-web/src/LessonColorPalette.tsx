@@ -1,0 +1,5 @@
+import {defaultLessonColor,timetableColors} from './timetableStyle';
+export function LessonColorPalette({subject,sector,value,onChange,disabled=false,name='color'}:{subject:string;sector:string;value:string;onChange:(value:string)=>void;disabled?:boolean;name?:string}){
+ const options=[{value:'',label:'기본 색상'},...timetableColors,...(value&&!timetableColors.some(option=>option.value===value)?[{value,label:'현재 색상'}]:[])];
+ return <fieldset className="lesson-palette" disabled={disabled}><legend>수업 색상</legend><div className="palette-options">{options.map(option=><label className={'palette-swatch'+(value===option.value?' selected-swatch':'')} key={option.value} title={option.label+(option.value?' '+option.value:'')}><input type="radio" name={name} value={option.value} checked={value===option.value} onChange={()=>onChange(option.value)} aria-label={option.label}/><span style={{background:option.value||defaultLessonColor(subject,sector)}} aria-hidden="true">{value===option.value?'✓':''}</span></label>)}</div><p className="palette-selection" role="status">{options.find(option=>option.value===value)?.label||'기본 색상'}{value?' · '+value:''}</p></fieldset>;
+}

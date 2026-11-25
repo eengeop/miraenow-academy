@@ -301,6 +301,46 @@ public class DemoController {
     }
     @DeleteMapping("/academies/{academyId}/timetables/plans/{month}/lessons/{lessonId}") @ResponseStatus(HttpStatus.NO_CONTENT)
     synchronized void removePlanLesson(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String month,@PathVariable String lessonId){authorize(id,academyId);progressStudents();futureMonth(month);var plan=timetableStore.plan(academyId,month);if(plan.lessons().stream().noneMatch(lesson->lesson.id().equals(lessonId)))fail(HttpStatus.NOT_FOUND,"배정이 없습니다.");timetableStore.updatePlan(academyId,month,plan.lessons().stream().filter(lesson->!lesson.id().equals(lessonId)).toList());}
+    record BlockInput(@NotEmpty @Size(max=150) List<@NotNull Lesson> lessons,@Pattern(regexp="#[0-9a-fA-F]{6}") String color) {}
+    private List<Lesson> checkedBlock(String academyId,BlockInput input,List<Lesson> source){
+        if(input.lessons().isEmpty()||input.lessons().size()>150)fail(HttpStatus.BAD_REQUEST,"수업 블록을 다시 선택하세요.");
+        Set<String> ids=new HashSet<>();List<Lesson> block=new ArrayList<>();
+        var members=students.stream().filter(student->student.academyId().equals(academyId)&&student.status().equals("ACTIVE")).map(Student::id).collect(java.util.stream.Collectors.toSet());
+        for(Lesson expected:input.lessons()){
+            if(!ids.add(expected.id()))fail(HttpStatus.BAD_REQUEST,"중복된 배정이 있습니다.");
+            var actual=source.stream().filter(lesson->Objects.equals(lesson.id(),expected.id())&&members.contains(lesson.studentId())).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"수업 배정이 변경됐습니다. 시간표를 다시 열어 주세요."));
+            if(!actual.equals(expected))fail(HttpStatus.CONFLICT,"수업 내용이 변경됐습니다. 시간표를 새로고침한 뒤 다시 선택하세요.");block.add(actual);
+        }
+        var first=block.getFirst();
+        if(block.stream().anyMatch(lesson->lesson.day()!=first.day()||!Objects.equals(lesson.sector(),first.sector())||!Objects.equals(lesson.subject(),first.subject())||!Objects.equals(lesson.primaryTeacher(),first.primaryTeacher())||!Objects.equals(lesson.facilitator(),first.facilitator())||!Objects.equals(lesson.color(),first.color())))fail(HttpStatus.BAD_REQUEST,"같은 수업 블록의 배정만 선택하세요.");
+        var sorted=block.stream().sorted(Comparator.comparing(Lesson::start)).toList();String end=sorted.getFirst().end();
+        for(int i=1;i<sorted.size();i++){var lesson=sorted.get(i);if(lesson.start().compareTo(end)>=0)fail(HttpStatus.BAD_REQUEST,"시간이 겹치는 하나의 수업 블록만 선택하세요.");if(lesson.end().compareTo(end)>0)end=lesson.end();}
+        return block;
+    }
+    private List<Lesson> colorBlock(List<Lesson> source,List<Lesson> block,String color){
+        if(color!=null&&!color.matches("#[0-9a-fA-F]{6}"))fail(HttpStatus.BAD_REQUEST,"수업 색상을 확인하세요.");
+        var ids=block.stream().map(Lesson::id).collect(java.util.stream.Collectors.toSet());String normalized=color==null?null:color.toLowerCase(Locale.ROOT);
+        return source.stream().map(lesson->ids.contains(lesson.id())?new Lesson(lesson.id(),lesson.studentId(),lesson.subject(),lesson.day(),lesson.start(),lesson.end(),lesson.sector(),lesson.primaryTeacher(),lesson.facilitator(),normalized):lesson).toList();
+    }
+    @PostMapping("/academies/{academyId}/lessons/block/color")
+    synchronized List<Lesson> changeBlockColor(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody BlockInput input){
+        authorize(id,academyId);progressStudents();var block=checkedBlock(academyId,input,lessons);var next=colorBlock(lessons,block,input.color());
+        var saved=timetableStore.checkpoint(clock,students,next);lessons=new CopyOnWriteArrayList<>(saved);var ids=block.stream().map(Lesson::id).collect(java.util.stream.Collectors.toSet());return next.stream().filter(lesson->ids.contains(lesson.id())).toList();
+    }
+    @PostMapping("/academies/{academyId}/lessons/block/remove") @ResponseStatus(HttpStatus.NO_CONTENT)
+    synchronized void removeBlock(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody BlockInput input){
+        authorize(id,academyId);progressStudents();var block=checkedBlock(academyId,input,lessons);var ids=block.stream().map(Lesson::id).collect(java.util.stream.Collectors.toSet());var next=lessons.stream().filter(lesson->!ids.contains(lesson.id())).toList();
+        var saved=timetableStore.checkpoint(clock,students,next);lessons=new CopyOnWriteArrayList<>(saved);
+    }
+    @PostMapping("/academies/{academyId}/timetables/plans/{month}/lessons/block/color")
+    synchronized List<Lesson> changePlanBlockColor(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String month,@Valid @RequestBody BlockInput input){
+        authorize(id,academyId);progressStudents();futureMonth(month);var plan=timetableStore.plan(academyId,month);var block=checkedBlock(academyId,input,plan.lessons());var next=colorBlock(plan.lessons(),block,input.color());timetableStore.updatePlan(academyId,month,next);
+        var ids=block.stream().map(Lesson::id).collect(java.util.stream.Collectors.toSet());return next.stream().filter(lesson->ids.contains(lesson.id())).toList();
+    }
+    @PostMapping("/academies/{academyId}/timetables/plans/{month}/lessons/block/remove") @ResponseStatus(HttpStatus.NO_CONTENT)
+    synchronized void removePlanBlock(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String month,@Valid @RequestBody BlockInput input){
+        authorize(id,academyId);progressStudents();futureMonth(month);var plan=timetableStore.plan(academyId,month);var block=checkedBlock(academyId,input,plan.lessons());var ids=block.stream().map(Lesson::id).collect(java.util.stream.Collectors.toSet());timetableStore.updatePlan(academyId,month,plan.lessons().stream().filter(lesson->!ids.contains(lesson.id())).toList());
+    }
     @GetMapping("/academies/{academyId}/timetables/{month}")
     TimetableStore.Snapshot archivedTimetable(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String month){
         authorize(id,academyId);progressStudents();

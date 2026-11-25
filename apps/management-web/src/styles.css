@@ -27,3 +27,5 @@
 @media(max-width:640px){.personal-navigation{margin-top:16px;overflow:visible}.nav-order-toolbar{justify-content:flex-end;margin-bottom:8px}.nav-order-toolbar>span{display:none}.personal-nav{display:flex;overflow-x:auto;padding:5px 0;gap:6px}.personal-nav .nav-page{padding:10px 8px;white-space:nowrap;font-size:12px}.personal-nav .nav-drag-handle{padding:10px 2px}.nav-drop-before:before,.nav-drop-after:after{top:0;bottom:0;left:auto;right:auto;width:3px;height:auto}.nav-drop-before:before{left:0}.nav-drop-after:after{right:0}.nav-order-status{font-size:10px}}
 
 @media(max-width:640px){.personal-nav .nav-order-arrows button{min-width:28px;min-height:28px;padding:3px 6px;font-size:13px}}
+
+.lesson-block-dialog{width:min(560px,96vw)}.block-tools{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.block-tools button{font-size:12px}.block-action-panel{margin-top:16px;padding-top:12px;border-top:1px solid #dce2ec}.block-action-panel>button{margin:4px 8px 4px 0}.lesson-block-dialog .lesson-attendance{max-height:30dvh}.lesson-block-dialog .palette-swatch{margin:0}.lesson-block-dialog .archive-note{line-height:1.6}

@@ -15,7 +15,9 @@ test('grade and subject filters combine OR within groups and AND across groups',
   assert.equal(matchesStudent(student,'가상학생1',['중1','고1'],['국어','영어']),true);
   assert.equal(matchesStudent(student,'',['중1'],['국어']),false);
   assert.equal(matchesStudent(student,'',['고1'],['영어','수학']),false);
-  assert.equal(matchesStudent(student,'',[],[]),true);
+  assert.equal(matchesStudent(student,'',null,null),true);
+  assert.equal(matchesStudent(student,'',[],null),false);
+  assert.equal(matchesStudent(student,'',null,[]),false);
 });
 test('father, mother and legacy contact keep independent recipient identities',()=>{
   const student={id:'fake-1',name:'가상학생1',studentPhone:'',parentPhone:'000-0000-0009',fatherPhone:'000-0000-0001',motherPhone:'000-0000-0002'};

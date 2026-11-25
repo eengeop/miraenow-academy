@@ -85,8 +85,9 @@ export function Timetable({students,lessons,sectors,week,loading,onEdit,onAdd,re
 }
 
 export function LessonAssignmentFields({students,studentId,onStudentChange}:{students:ScheduleStudent[];studentId:string;onStudentChange:(id:string)=>void}){
+  const [group,setGroup]=useState(false);
   const student=students.find(s=>s.id===studentId);
-  return <><p>기본 담당자와 실제 수업 진행자를 구분해 배정합니다.</p><label>학생<select name="studentId" value={studentId} onChange={e=>onStudentChange(e.target.value)}>{students.map(s=><option value={s.id} key={s.id}>{s.name} · {studentLabel(s)}</option>)}</select></label>{student&&<SubjectAssignment key={studentId} student={student}/>}</>;
+  return <><div className="filter-tabs"><button type="button" className={!group?"chosen":""} onClick={()=>setGroup(false)}>개별 배정</button><button type="button" className={group?"chosen":""} onClick={()=>setGroup(true)}>여러 학생 함께 배정</button></div><input type="hidden" name="assignmentMode" value={group?"group":"single"}/>{group?<GroupAssignmentFields students={students}/>:<><p>기본 담당자와 실제 수업 진행자를 구분해 배정합니다.</p><label>학생<select name="studentId" value={studentId} onChange={e=>onStudentChange(e.target.value)}>{students.map(s=><option value={s.id} key={s.id}>{s.name} · {studentLabel(s)}</option>)}</select></label>{student&&<SubjectAssignment key={studentId} student={student}/>}</>}</>;
 }
 function SubjectAssignment({student}:{student:ScheduleStudent}){
   const [subject,setSubject]=useState(student.courses[0]?.subject||'');
@@ -103,4 +104,13 @@ function AssignmentDetails({course}:{course:ScheduleStudent['courses'][number]})
 function MultiDayTimes(){
   const [selected,setSelected]=useState<number[]>([today()]);
   return <fieldset className="multi-day-times"><legend>수업 요일·시간</legend><p>수업 요일을 모두 고르고 요일별 시작·종료 시간을 입력하세요.</p><div className="assignment-weekdays">{days.map((label,index)=>{const day=index+1;return <label key={day} className={selected.includes(day)?'selected-weekday':''}><input type="checkbox" name="lessonDays" value={day} checked={selected.includes(day)} onChange={event=>setSelected(all=>event.target.checked?[...all,day]:all.filter(value=>value!==day))}/>{label}</label>;})}</div><div className="day-time-list">{days.map((label,index)=>{const day=index+1;return <div key={day} className="day-time-row" hidden={!selected.includes(day)}><strong>{label}요일</strong><label>시작<input aria-label={`${label}요일 시작`} name={'start-'+day} type="time" min="09:00" max="22:29" defaultValue="14:30" required disabled={!selected.includes(day)}/></label><label>종료<input aria-label={`${label}요일 종료`} name={'end-'+day} type="time" min="09:01" max="22:30" defaultValue="18:00" required disabled={!selected.includes(day)}/></label></div>;})}</div><small role="status">주 {selected.length}회 선택{!selected.length?' · 요일을 한 개 이상 선택해 주세요.':''}</small></fieldset>;
+}
+
+function GroupAssignmentFields({students}:{students:ScheduleStudent[]}){
+ const [subject,setSubject]=useState('국어'),[query,setQuery]=useState(''),[selected,setSelected]=useState<string[]>([]);
+ const eligible=students.filter(student=>student.courses.some(course=>course.subject===subject));
+ const filtered=eligible.filter(student=>(student.name+' '+studentLabel(student)).replace(/\s/g,'').includes(query.replace(/\s/g,'')));
+ const first=eligible.find(student=>selected.includes(student.id))||eligible[0];
+ const course=first?.courses.find(course=>course.subject===subject);
+ return <><p>과목과 시간을 한 번 정하고 함께 수업하는 학생을 선택하세요. 한 명이라도 시간이 겹치면 모두 저장하지 않습니다.</p><label>과목<select name="subject" value={subject} onChange={event=>{setSubject(event.target.value);setSelected([]);}}>{['국어','영어','수학','과학'].map(item=><option key={item}>{item}</option>)}</select></label><input aria-label="함께 배정할 학생 검색" placeholder="학생 이름·학교·학년 검색" value={query} onChange={event=>setQuery(event.target.value)}/><label className="check"><input type="checkbox" checked={!!filtered.length&&filtered.every(student=>selected.includes(student.id))} onChange={event=>setSelected(event.target.checked?[...new Set([...selected,...filtered.map(student=>student.id)])]:selected.filter(id=>!filtered.some(student=>student.id===id)))}/>검색 결과 전체 선택</label><div className="group-students">{filtered.map(student=><label className="check" key={student.id}><input type="checkbox" name="studentIds" value={student.id} checked={selected.includes(student.id)} onChange={event=>setSelected(event.target.checked?[...selected,student.id]:selected.filter(id=>id!==student.id))}/>{student.name} · {studentLabel(student)}</label>)}</div>{selected.filter(id=>!filtered.some(student=>student.id===id)).map(id=><input key={id} type="hidden" name="studentIds" value={id}/>)}<p role="status">선택 {selected.length}명 · {subject} 수강생만 표시합니다. 기본 담당자는 각 학생의 학년을 기준으로 저장합니다.</p>{course&&<AssignmentDetails key={subject+first?.id} course={course}/>}<MultiDayTimes/></>;
 }

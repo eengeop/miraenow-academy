@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import {LessonBlockContent} from './LessonBlockContent';
 import {StudentPicker} from './StudentPicker';
 import {PersonalTimetable} from './PersonalTimetable';
 import {studentLabel} from './studentLabel';
@@ -64,8 +65,7 @@ export function Timetable({students,lessons,sectors,week,loading,onEdit,onAdd,re
             {groups.map(group=>{const first=group.lessons[0];const names=group.lessons.map(l=>`${studentName(l.studentId)} ${l.start}–${l.end}`).join(', ');
               return <button key={first.id} className={'lesson-block subject-'+first.subject} style={{background:first.color||defaultLessonColor(first.subject,first.sector),top:(minutes(group.start)-540)*scale+2,height:Math.max(16,(minutes(group.end)-minutes(group.start))*scale-4),left:`calc(${group.column*100/columns}% + 3px)`,width:`calc(${100/columns}% - 6px)`}}
                 aria-label={`${days[day-1]} ${first.sector} ${first.subject} ${group.start}–${group.end}, ${names}`} onClick={event=>{opener.current=event.currentTarget;setDetailIds(group.lessons.map(l=>l.id));}}>
-                <strong>{first.subject} · {new Set(group.lessons.map(l=>l.studentId)).size}명</strong><span>{group.start}–{group.end}</span><small>{first.facilitator}</small>
-                <div className="block-students">{group.lessons.map(l=><span key={l.id}>{studentName(l.studentId)}<small>{l.start}–{l.end}</small></span>)}</div>
+                <LessonBlockContent lessons={group.lessons} students={students}/>
               </button>;
             })}
           </div>;

@@ -1,6 +1,7 @@
 import {useRef,useState} from 'react';
 import type {CSSProperties} from 'react';
 import type {ScheduledLesson,ScheduleStudent} from './Timetable';
+import {LessonBlockContent} from './LessonBlockContent';
 import {groupLessons} from './timetableGrouping';
 import {defaultLessonColor} from './timetableStyle';
 import {weekdayRange} from './weekdayRange';
@@ -57,8 +58,7 @@ export function WeeklyTimetable({week,lessons,students,onOpen}:{week:WeeklyDay[]
               const first=group.lessons[0],names=group.lessons.map(l=>`${studentName(l.studentId)} ${l.start}–${l.end}`).join(', ');
               return <button key={first.id} className="sheet-lesson" style={{background:first.color||defaultLessonColor(first.subject,first.sector),top:position(group.start),height:Math.max(16,position(group.end)-position(group.start)),left:`${group.column*100/parallel}%`,width:`${100/parallel}%`}}
                 aria-label={`${days[column.day-1]} ${column.label} ${group.start}–${group.end}, ${names}`} onClick={event=>onOpen(group.lessons.map(l=>l.id),event.currentTarget)}>
-                <strong>{first.subject} · {new Set(group.lessons.map(l=>l.studentId)).size}명</strong><small>{group.start}–{group.end}</small>
-                {group.lessons.map(l=><span key={l.id}>{studentName(l.studentId)}<small>{l.start}–{l.end}</small></span>)}
+                <LessonBlockContent lessons={group.lessons} students={students}/>
               </button>;
             })}
           </div>;

@@ -147,20 +147,48 @@ public class DemoController {
     @GetMapping("/academies") List<Academy> academies(@RequestHeader("X-Demo-Account") String id){Account a=account(id);return academies.stream().filter(x->a.role().equals("OWNER")||x.id().equals(a.academyId())).toList();}
     @GetMapping("/academies/{academyId}/students") List<Map<String,Object>> students(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){Account a=authorize(id,academyId);progressStudents();return students.stream().filter(s->s.academyId().equals(academyId)).map(s->view(s,a)).toList();}
     @PostMapping("/academies/{academyId}/students") @ResponseStatus(HttpStatus.CREATED)
-    Map<String,Object> create(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody Enrollment input){
+    synchronized Map<String,Object> create(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody Enrollment input){
         Account a=authorize(id,academyId);
         if(!finance(a)) fail(HttpStatus.FORBIDDEN,"학생 등록은 원장·실장만 가능합니다.");
-        if(input.courses().stream().map(Course::subject).distinct().count()!=input.courses().size())fail(HttpStatus.BAD_REQUEST,"같은 과목은 한 번만 선택하세요.");
-        List<Course> courses=input.courses().stream().map(c->{
-            if(c.rateId()==null)return new Course(c.subject(),c.monthlyFee());
-            TuitionCatalog.Rate rate=tuitionCatalog.forAcademy(academyId).stream().filter(r->r.id().equals(c.rateId())&&r.subject().equals(c.subject())&&r.grades().contains(input.grade())).findFirst()
-                .orElseThrow(()->new TuitionSelectionException());
-            return new Course(c.subject(),c.monthlyFee(),rate.id(),rate.course(),rate.weeklyLessons());
-        }).toList();
+        List<Course> courses=resolveCourses(academyId,input.grade(),input.courses(),List.of());
         Student s=new Student(UUID.randomUUID().toString(),academyId,input.name().strip(),input.school().strip(),input.grade(),courses,optional(input.studentPhone()),optional(input.parentPhone()),optional(input.notes()),AcademicProgression.academicYear(LocalDate.now(clock)),"ACTIVE",optional(input.fatherPhone()),optional(input.motherPhone()));students.add(s);
         progressStudents();
         return view(students.stream().filter(x->x.id().equals(s.id())).findFirst().orElseThrow(),a);
 
+    }
+    record CourseUpdate(@NotEmpty @Size(max=4) List<@NotNull @Valid Course> courses) {}
+    private List<Course> resolveCourses(String academyId,String grade,List<Course> input,List<Course> previous){
+        if(input.isEmpty())fail(HttpStatus.BAD_REQUEST,"한 과목 이상 선택하세요. 모든 과목을 종료하려면 퇴원 처리하세요.");
+        if(input.stream().map(Course::subject).distinct().count()!=input.size())fail(HttpStatus.BAD_REQUEST,"같은 과목은 한 번만 선택하세요.");
+        return input.stream().map(course->{
+            // Existing saved rate metadata remains authoritative for the same student/subject, even after a catalog reset.
+            var old=previous.stream().filter(item->item.subject().equals(course.subject())&&Objects.equals(item.rateId(),course.rateId())).findFirst();
+            if(old.isPresent()){var value=old.get();return new Course(course.subject(),course.monthlyFee(),value.rateId(),value.courseLabel(),value.weeklyLessons());}
+            if(course.rateId()==null)return new Course(course.subject(),course.monthlyFee());
+            var rate=tuitionCatalog.forAcademy(academyId).stream().filter(item->item.id().equals(course.rateId())&&item.subject().equals(course.subject())&&item.grades().contains(grade)).findFirst().orElseThrow(TuitionSelectionException::new);
+            return new Course(course.subject(),course.monthlyFee(),rate.id(),rate.course(),rate.weeklyLessons());
+        }).toList();
+    }
+    private Student findStudent(String academyId,String studentId){return students.stream().filter(student->student.academyId().equals(academyId)&&student.id().equals(studentId)).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"학생을 찾을 수 없습니다."));}
+    private Student withEnrollment(Student student,List<Course> courses,String status){return new Student(student.id(),student.academyId(),student.name(),student.school(),student.grade(),courses,student.studentPhone(),student.parentPhone(),student.notes(),student.academicYear(),status,student.fatherPhone(),student.motherPhone());}
+    private void saveEnrollment(Student updated,Set<String> retainedSubjects){
+        var nextStudents=students.stream().map(student->student.id().equals(updated.id())?updated:student).toList();
+        var nextLessons=lessons.stream().filter(lesson->!lesson.studentId().equals(updated.id())||retainedSubjects.contains(lesson.subject())).toList();
+        timetableStore.saveEnrollment(clock,nextStudents,nextLessons,updated.id(),retainedSubjects);
+        students.clear();students.addAll(nextStudents);lessons=new CopyOnWriteArrayList<>(nextLessons);
+    }
+    @PutMapping("/academies/{academyId}/students/{studentId}/courses")
+    synchronized Map<String,Object> updateCourses(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String studentId,@Valid @RequestBody CourseUpdate input){
+        requireFinance(id,academyId);progressStudents();var previous=findStudent(academyId,studentId);
+        if(!previous.status().equals("ACTIVE"))fail(HttpStatus.BAD_REQUEST,"재원생의 수강 과목만 변경할 수 있습니다.");
+        var courses=resolveCourses(academyId,previous.grade(),input.courses(),previous.courses());
+        var updated=withEnrollment(previous,courses,previous.status());
+        saveEnrollment(updated,courses.stream().map(Course::subject).collect(java.util.stream.Collectors.toSet()));return view(updated,account(id));
+    }
+    @PostMapping("/academies/{academyId}/students/{studentId}/withdraw")
+    synchronized Map<String,Object> withdrawStudent(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String studentId){
+        requireFinance(id,academyId);progressStudents();var previous=findStudent(academyId,studentId);
+        var updated=withEnrollment(previous,previous.courses(),"WITHDRAWN");saveEnrollment(updated,Set.of());return view(updated,account(id));
     }
     @PutMapping("/academies/{academyId}/students/{studentId}/contact")
     synchronized Map<String,Object> updateContact(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String studentId,@Valid @RequestBody ContactInput input){
@@ -308,7 +336,7 @@ public class DemoController {
     }
     private Lesson prepareLesson(String academyId,ScheduleInput input,List<Lesson> occupied){
         Student student=students.stream().filter(s->s.academyId().equals(academyId)&&s.id().equals(input.studentId())).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
-        if(!student.status().equals("ACTIVE"))fail(HttpStatus.BAD_REQUEST,"졸업생은 수업에 배정할 수 없습니다.");
+        if(!student.status().equals("ACTIVE"))fail(HttpStatus.BAD_REQUEST,"퇴원생은 수업에 배정할 수 없습니다.");
         if(student.courses().stream().noneMatch(c->c.subject().equals(input.subject())))fail(HttpStatus.BAD_REQUEST,"수강 중인 과목을 선택하세요.");
         LocalTime start=LocalTime.parse(input.start()),end=LocalTime.parse(input.end());
         if(!end.isAfter(start)||start.isBefore(LocalTime.of(9,0))||end.isAfter(LocalTime.of(22,30)))fail(HttpStatus.BAD_REQUEST,"09~22:30 사이 시작·종료 시간을 확인하세요.");

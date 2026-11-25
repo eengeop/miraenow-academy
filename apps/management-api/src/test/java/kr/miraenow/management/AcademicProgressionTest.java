@@ -21,11 +21,11 @@ class AcademicProgressionTest {
     }
     @Test void seniorGraduatesInSeptemberButNewDecemberSeniorDoesNot(){
         assertEquals("ACTIVE",AcademicProgression.apply("가상고","고3",2026,"ACTIVE",LocalDate.of(2026,8,31)).status());
-        assertEquals("GRADUATED",AcademicProgression.apply("가상고","고3",2026,"ACTIVE",LocalDate.of(2026,9,1)).status());
+        assertEquals("WITHDRAWN",AcademicProgression.apply("가상고","고3",2026,"ACTIVE",LocalDate.of(2026,9,1)).status());
         var next=AcademicProgression.apply("가상고","고2",2026,"ACTIVE",LocalDate.of(2026,12,1));
         assertEquals("고3",next.grade());assertEquals("ACTIVE",next.status());
-        assertEquals("GRADUATED",AcademicProgression.apply(next.school(),next.grade(),next.academicYear(),next.status(),LocalDate.of(2027,9,1)).status());
-        assertEquals("GRADUATED",AcademicProgression.apply("가상고","고2",2026,"ACTIVE",LocalDate.of(2028,1,1)).status());
+        assertEquals("WITHDRAWN",AcademicProgression.apply(next.school(),next.grade(),next.academicYear(),next.status(),LocalDate.of(2027,9,1)).status());
+        assertEquals("WITHDRAWN",AcademicProgression.apply("가상고","고2",2026,"ACTIVE",LocalDate.of(2028,1,1)).status());
     }
     @Test void studentArchiveAndSchoolEditWorkWithoutChangingFees(){
         var before=new DemoController(Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"),ZoneId.of("Asia/Seoul")));
@@ -33,7 +33,7 @@ class AcademicProgressionTest {
         assertEquals("초6",student.get("grade"));
         var api=new DemoController(Clock.fixed(Instant.parse("2026-09-01T00:00:00Z"),ZoneId.of("Asia/Seoul")));
         var senior=api.create("owner","a",new DemoController.Enrollment("가상졸업","가상고","고3",List.of(new DemoController.Course("국어",123000))));
-        assertEquals("GRADUATED",senior.get("status"));
+        assertEquals("WITHDRAWN",senior.get("status"));
         var updated=api.updateContact("owner","a",(String)senior.get("id"),new DemoController.ContactInput("","","","가상학교"));
         assertEquals("가상학교",updated.get("school"));assertEquals(senior.get("courses"),updated.get("courses"));
         assertTrue(api.lessons("owner","a").stream().noneMatch(l->l.studentId().equals(senior.get("id"))));

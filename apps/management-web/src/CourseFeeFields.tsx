@@ -1,13 +1,15 @@
 import {useState} from 'react';
 import {rateLabel,resolveRateId,type TuitionRate} from './tuition';
 
-export function CourseFeeFields({subject,grade,rates}:{subject:string;grade:string;rates:TuitionRate[]}) {
+export type ExistingCourse={monthlyFee?:number;rateId?:string|null;courseLabel?:string|null;weeklyLessons?:number|null};
+export function CourseFeeFields({subject,grade,rates,initial}:{subject:string;grade:string;rates:TuitionRate[];initial?:ExistingCourse}) {
   const options=rates.filter(r=>r.subject===subject&&r.grades.includes(grade)&&r.basis==='월 원비')
     .sort((a,b)=>(a.course==='정규'?0:1)-(b.course==='정규'?0:1)||(a.weeklyLessons??0)-(b.weeklyLessons??0));
-  const [rateId,setRateId]=useState(options[0]?.id??'');
+  if(initial?.rateId&&!options.some(rate=>rate.id===initial.rateId))options.unshift({id:initial.rateId,subject,level:grade,course:initial.courseLabel||'기존 수강',amount:initial.monthlyFee??0,basis:'월 원비',note:'',grades:[grade],weeklyLessons:initial.weeklyLessons??null});
+  const [rateId,setRateId]=useState(initial?(initial.rateId||''):(options[0]?.id??''));
   const selectedId=resolveRateId(rateId,options);
   const rate=options.find(r=>r.id===selectedId);
-  const [amount,setAmount]=useState(String(rate?.amount??''));
+  const [amount,setAmount]=useState(String(initial?.monthlyFee??rate?.amount??''));
   return <section className="course-fee"><h3>{subject}</h3>
     <label>{subject} 수강 구분·횟수<select name={'rate-'+subject} value={selectedId} onChange={e=>{
       setRateId(e.target.value);setAmount(String(options.find(r=>r.id===e.target.value)?.amount??''));

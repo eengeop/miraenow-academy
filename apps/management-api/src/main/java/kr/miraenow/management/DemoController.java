@@ -106,7 +106,10 @@ public class DemoController {
     @ExceptionHandler(ResponseStatusException.class)
     org.springframework.http.ResponseEntity<Map<String,String>> businessError(ResponseStatusException error){
         String message=error.getReason()==null?"요청을 완료하지 못했습니다. 입력과 접근 권한을 확인하세요.":error.getReason();
-        return org.springframework.http.ResponseEntity.status(error.getStatusCode()).body(Map.of("message",message));
+        return org.springframework.http.ResponseEntity.status(error.getStatusCode()).body(Map.of("message",message,"code",error instanceof TuitionSelectionException?"TUITION_RATE_CHANGED":"REQUEST_FAILED"));
+    }
+    static class TuitionSelectionException extends ResponseStatusException {
+        TuitionSelectionException(){super(HttpStatus.BAD_REQUEST,"원비표 정보가 변경되었습니다. 학년·과목에 맞는 원비를 다시 확인해 주세요.");}
     }
     private Account authorize(String id,String academyId) {
         Account a=account(id);
@@ -151,7 +154,7 @@ public class DemoController {
         List<Course> courses=input.courses().stream().map(c->{
             if(c.rateId()==null)return new Course(c.subject(),c.monthlyFee());
             TuitionCatalog.Rate rate=tuitionCatalog.forAcademy(academyId).stream().filter(r->r.id().equals(c.rateId())&&r.subject().equals(c.subject())&&r.grades().contains(input.grade())).findFirst()
-                .orElseThrow(()->new ResponseStatusException(HttpStatus.BAD_REQUEST,"학년·과목에 맞는 원비표를 다시 선택하세요."));
+                .orElseThrow(()->new TuitionSelectionException());
             return new Course(c.subject(),c.monthlyFee(),rate.id(),rate.course(),rate.weeklyLessons());
         }).toList();
         Student s=new Student(UUID.randomUUID().toString(),academyId,input.name().strip(),input.school().strip(),input.grade(),courses,optional(input.studentPhone()),optional(input.parentPhone()),optional(input.notes()),AcademicProgression.academicYear(LocalDate.now(clock)),"ACTIVE",optional(input.fatherPhone()),optional(input.motherPhone()));students.add(s);

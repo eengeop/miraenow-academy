@@ -24,3 +24,12 @@ test('father, mother and legacy contact keep independent recipient identities',(
   const result=addMessageRecipients([], [student], ['부','모','학부모']);
   assert.deepEqual(result.recipients.map(recipientLabel),['가상학생1(부)(000-0000-0001)','가상학생1(모)(000-0000-0002)','가상학생1(보)(000-0000-0009)']);
 });
+
+import {resolveRateId} from '../src/tuition.ts';
+test('tuition selection recovers a stale ID while retaining manual or valid selection',()=>{
+  const options=[{id:'new-seed'},{id:'second'}];
+  assert.equal(resolveRateId('old-seed',options),'new-seed');
+  assert.equal(resolveRateId('second',options),'second');
+  assert.equal(resolveRateId('',options),'');
+  assert.equal(resolveRateId('old-seed',[]),'');
+});

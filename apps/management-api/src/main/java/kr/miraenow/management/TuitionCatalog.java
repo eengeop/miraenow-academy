@@ -10,7 +10,7 @@ final class TuitionCatalog {
     record Rate(String id, String subject, String level, String course, int amount, String basis, String note,
                 List<String> grades, Integer weeklyLessons) {
         Rate(String subject,String level,String course,int amount,String basis,String note) {
-            this(UUID.randomUUID().toString(),subject,level,course,amount,basis,note,seedGrades(level),
+            this(seedId(subject,level,course),subject,level,course,amount,basis,note,seedGrades(level),
                 seedWeeklyLessons(course));
         }
     }
@@ -35,6 +35,10 @@ final class TuitionCatalog {
         Rate rate=new Rate(id==null?UUID.randomUUID().toString():id,input.subject(),input.level().strip(),input.course().strip(),input.amount(),input.basis(),input.note().strip(),grades,input.weeklyLessons());
         if(id==null)rates.add(rate);else rates.set(java.util.stream.IntStream.range(0,rates.size()).filter(i->rates.get(i).id().equals(id)).findFirst().orElseThrow(),rate);
         return rate;
+    }
+    // Seed identity must survive JVM restarts; amount/note edits do not change identity.
+    static String seedId(String subject,String level,String course){
+        return UUID.nameUUIDFromBytes(("miraenow-tuition-v1:"+subject+":"+level+":"+course).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
     }
     private static Integer seedWeeklyLessons(String course){return switch(course){case "주 1회" -> Integer.valueOf(1);case "주 2회" -> Integer.valueOf(2);case "주 3회" -> Integer.valueOf(3);default -> null;};}
     private static List<String> seedGrades(String level){

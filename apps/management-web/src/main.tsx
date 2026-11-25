@@ -43,7 +43,7 @@ function App(){
  const canFinance=account==='owner'||account==='manager-a';
  async function api(path:string,init:RequestInit={}){
    const r=await fetch('/api'+path,{...init,headers:{'Content-Type':'application/json','X-Demo-Account':account}});
-   if(!r.ok){const data=await r.json().catch(()=>({}));throw new Error(data.message||(r.status===403?'이 작업을 수행할 권한이 없습니다.':'요청을 완료하지 못했습니다. 서버와 입력값을 확인해 주세요.'));}
+   if(!r.ok){const data=await r.json().catch(()=>({}));throw Object.assign(new Error(data.message||(r.status===403?'이 작업을 수행할 권한이 없습니다.':'요청을 완료하지 못했습니다. 서버와 입력값을 확인해 주세요.')),{code:data.code});}
    return r.status===204?null:r.json();
  }
  useEffect(()=>{let active=true;setLoading(true);setError('');setStudents([]);setLessons([]);setRates([]);setSectors([]);setWeek([]);setMonths(null);setFilterGrades(null);setFilterSubjects(null);setEditingScope('');setForm(null);setEditingStudent(null);setEditingLesson(null);
@@ -89,7 +89,12 @@ function App(){
        if(editingScope)setTimetableRevision(value=>value+1);else setLessons(s=>[...s,...data]);setNotice(`${studentIds.length}명 · ${data.length}건의 수업을 ${editingScope||'현재 시간표'}에 배정했습니다.`);
      }
      setForm(null);
-   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
+   }catch(e){
+     if(form==='student'&&(e as Error&{code?:string}).code==='TUITION_RATE_CHANGED'){
+       try{setRates(await api(`/academies/${academy}/tuition-rates`));setError('최신 원비표로 갱신했습니다. 입력한 학생 정보와 금액은 유지했습니다. 수강 구분과 금액을 확인한 뒤 학생 등록을 다시 눌러 주세요.');}
+       catch{setError('원비표를 갱신하지 못했습니다. 서버 연결을 확인한 뒤 다시 시도해 주세요. 입력 내용은 유지됩니다.');}
+     }else setError((e as Error).message);
+   }finally{setBusy(false)}
  }
  async function removeLesson(l:Lesson){await api(`/academies/${academy}${editingScope?"/timetables/plans/"+editingScope:""}/lessons/${l.id}`,{method:'DELETE'});if(editingScope)setTimetableRevision(value=>value+1);else setLessons(all=>all.filter(x=>x.id!==l.id));setNotice('수업 배정을 해제했습니다.');}
  async function editLesson(l:Lesson,day:number,start:string,end:string){const updated=await api(`/academies/${academy}${editingScope?"/timetables/plans/"+editingScope:""}/lessons/${l.id}`,{method:'PUT',body:JSON.stringify({...l,day,start,end})});if(editingScope)setTimetableRevision(value=>value+1);else setLessons(all=>all.map(item=>item.id===l.id?updated:item));setNotice('수업의 요일과 시간을 수정했습니다.');}

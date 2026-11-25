@@ -1,6 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import './styles.css';
+import {PersonalNavigation} from './PersonalNavigation';
 import {studentLabel} from './studentLabel';
 import {LessonAssignmentFields} from './Timetable';
 import {LessonEditDialog} from './LessonEditDialog';
@@ -114,7 +115,7 @@ function App(){
    try{setMonths(await api(`/academies/${academy}/timetables`));}catch{setError('학생 변경은 저장됐지만 시간표 목록을 다시 불러오지 못했습니다. 잠시 후 새로고침해 주세요.');}
  }
  const navs=canFinance?['시간표','학생 관리','메시지','이번 주 소식','학습 자료','청구 초안','원비표','운영 서류']:['시간표','학생 관리','메시지','이번 주 소식','학습 자료'];
- return <div className="shell"><aside><div className="brand"><b>m<span>·</span></b><div>미래학원<small>ACADEMY WORKSPACE</small></div></div><p className="nav-label">학원 운영</p><nav>{navs.map(t=><button className={activeTab===t?'active':''} onClick={()=>setTab(t)} key={t}>{t}</button>)}</nav><div className="aside-bottom"><strong>학생과 일정을 한곳에</strong><p>등록은 먼저,<br/>수업 배정은 준비된 뒤에.</p><span>가상 자료 데모</span></div></aside>
+ return <div className="shell"><aside><div className="brand"><b>m<span>·</span></b><div>미래학원<small>ACADEMY WORKSPACE</small></div></div><PersonalNavigation key={account} account={account} items={navs} active={activeTab} onSelect={setTab}/><div className="aside-bottom"><strong>학생과 일정을 한곳에</strong><p>등록은 먼저,<br/>수업 배정은 준비된 뒤에.</p><span>가상 자료 데모</span></div></aside>
  <main><header><span>워크스페이스 / {activeTab}</span><label>가상 계정 <select aria-label="가상 계정" value={account} onChange={e=>{setForm(null);setStudents([]);setLessons([]);setAccount(e.target.value);setNotice('')}}>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label></header>
  <section className={"content "+(activeTab==='시간표'?'schedule-content':'')}><div className="intro"><div><p className="eyebrow">MIRAE ACADEMY</p><h1>{activeTab}</h1><p>한눈에 확인하고, 간편하게 관리하세요.</p></div><select aria-label="학원 선택" value={academy} disabled={loading} onChange={e=>{setForm(null);setNotice('');setAcademy(e.target.value)}}>{academies.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></div>
  <div className="demo-note">가상 자료만 입력해 주세요. 계정 선택은 실제 로그인이 아닙니다. 학생·시간표·자료 목록·메시지 시험 내역은 로컬에 저장됩니다. 원비표 등 일부 데모 데이터는 재시작 시 초기화될 수 있습니다.</div>

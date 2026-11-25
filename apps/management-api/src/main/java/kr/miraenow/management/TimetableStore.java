@@ -82,6 +82,16 @@ final class TimetableStore {
     }
     synchronized void updatePlan(String academy,String month,List<DemoController.Lesson> lessons){plan(academy,month);savePlans(state.plans().stream().map(plan->plan.academyId().equals(academy)&&plan.month().equals(month)?new Plan(academy,month,List.copyOf(lessons)):plan).toList());}
     private void savePlans(List<Plan> plans){State next=new State(state.month(),state.students(),state.lessons(),state.snapshots(),List.copyOf(plans));write(next);state=next;}
+    // Persist enrollment and affected current/future assignments together, preserving historical snapshots.
+    synchronized void saveEnrollment(Clock clock,List<DemoController.Student> students,List<DemoController.Lesson> lessons,String studentId,Set<String> retainedSubjects){
+        var plans=(state.plans()==null?List.<Plan>of():state.plans()).stream().map(plan->plan.month().compareTo(state.month())>0?
+            new Plan(plan.academyId(),plan.month(),plan.lessons().stream().filter(lesson->!lesson.studentId().equals(studentId)||retainedSubjects.contains(lesson.subject())).toList()):plan).toList();
+        var archives=new ArrayList<>(state.snapshots());var now=seoul(clock);
+        if(now.getDayOfMonth()==now.toLocalDate().lengthOfMonth()&&now.toLocalTime().compareTo(LocalTime.of(23,59,59))>=0){
+            archives.removeIf(snapshot->snapshot.month().equals(state.month()));capture(archives,state.month(),now.toOffsetDateTime().toString(),"SCHEDULED",students,lessons);
+        }
+        State next=new State(state.month(),List.copyOf(students),List.copyOf(lessons),List.copyOf(archives),plans);write(next);state=next;
+    }
     private void write(State next){
         if(file==null)return;
         Path temporary=null;

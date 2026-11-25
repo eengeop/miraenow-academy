@@ -1,11 +1,14 @@
 import {useEffect, useRef, useState} from 'react';
+import {LessonBlockDialog} from './LessonBlockDialog';
+import type {BlockAction} from './LessonBlockDialog';
+import {LessonColorPalette} from './LessonColorPalette';
 import {LessonBlockContent} from './LessonBlockContent';
 import {StudentPicker} from './StudentPicker';
 import {PersonalTimetable} from './PersonalTimetable';
 import {studentLabel} from './studentLabel';
 import {groupLessons} from './timetableGrouping';
 import {WeeklyTimetable} from './WeeklyTimetable';
-import {defaultLessonColor,timetableColors} from './timetableStyle';
+import {defaultLessonColor} from './timetableStyle';
 import type {WeeklyDay} from './timetableStyle';
 
 export type ScheduledLesson = {id:string;studentId:string;subject:string;day:number;start:string;end:string;sector:string;primaryTeacher:string;facilitator:string;color:string|null};
@@ -15,14 +18,13 @@ const minutes=(time:string)=>Number(time.slice(0,2))*60+Number(time.slice(3));
 const rowHeight=42, scale=rowHeight/30;
 const slots=Array.from({length:27},(_,i)=>`${String(9+Math.floor(i/2)).padStart(2,'0')}:${i%2?'30':'00'}`);
 const today=()=>['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].indexOf(new Intl.DateTimeFormat('en-US',{weekday:'short',timeZone:'Asia/Seoul'}).format(new Date()))+1;
-export function Timetable({students,lessons,sectors,week,loading,onEdit,onAdd,readOnly=false,title}:{
+export function Timetable({students,lessons,sectors,week,loading,onEdit,onAdd,onBlockChange,readOnly=false,title}:{
   students:ScheduleStudent[];lessons:ScheduledLesson[];sectors:string[];week:WeeklyDay[];loading:boolean;readOnly?:boolean;title:string;
-  onEdit:(lesson:ScheduledLesson)=>void;onAdd:()=>void;
+  onEdit:(lesson:ScheduledLesson)=>void;onAdd:()=>void;onBlockChange:(lessons:ScheduledLesson[],action:BlockAction,color?:string)=>Promise<void>;
 }){
   const [view,setView]=useState('day'),[day,setDay]=useState(today),[student,setStudent]=useState('');
   const [subject,setSubject]=useState(''),[sector,setSector]=useState(''),[full,setFull]=useState(false);
   const [detailIds,setDetailIds]=useState<string[]>([]),[personal,setPersonal]=useState(false);
-  const closeButton=useRef<HTMLButtonElement>(null);
   const opener=useRef<HTMLButtonElement|null>(null);
   const detail=lessons.filter(l=>detailIds.includes(l.id));
   const opened=detail.length>0;
@@ -35,7 +37,6 @@ export function Timetable({students,lessons,sectors,week,loading,onEdit,onAdd,re
   },[full,opened]);
   useEffect(()=>{
     if(!opened)return;
-    closeButton.current?.focus();
     return()=>opener.current?.focus();
   },[opened]);
   const visible=lessons.filter(l=>(!student||l.studentId===student)&&(!subject||l.subject===subject)&&(!sector||l.sector===sector));
@@ -74,13 +75,7 @@ export function Timetable({students,lessons,sectors,week,loading,onEdit,onAdd,re
     </div>}
     <p className="footnote" role="status">{loading?'시간표 불러오는 중…':`${view==='day'?days[day-1]+'요일 · ':''}${view==='day'?'현재 보기':'전체 조건의 배정'} ${visible.filter(l=>view==='week'||l.day===day).length}건 · 시간 미배정 학생 ${students.filter(s=>!lessons.some(l=>l.studentId===s.id)).length}명`}{!loading&&!visible.some(l=>view==='week'||l.day===day)&&' · 다른 요일을 선택하거나 수업을 배정해 주세요.'}</p>
     {personal&&<PersonalTimetable students={students} lessons={lessons} title={title} initialStudent={student} onClose={()=>setPersonal(false)}/>}
-    {opened&&<div className="overlay timetable-overlay"><section className="dialog" role="dialog" aria-modal="true" aria-label="수업 상세" onKeyDown={event=>{
-      if(event.key!=='Tab')return;
-      const buttons=event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');
-      const first=buttons[0],last=buttons[buttons.length-1];
-      if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}
-      else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}
-    }}><h2>{detail[0].sector} · {detail[0].subject}</h2><p>기본 담당: {detail[0].primaryTeacher}<br/>이번 수업 진행: {detail[0].facilitator}</p><p className="muted">같은 섹터에서 시간이 겹치는 배정을 묶어 보여줍니다.</p><div className="lesson-attendance">{detail.map(l=><article key={l.id}><div><strong>{studentName(l.studentId)}</strong><small>{studentLabel(students.find(s=>s.id===l.studentId)!)} · {days[l.day-1]} {l.start}–{l.end}</small></div><button disabled={readOnly} onClick={()=>{setDetailIds([]);onEdit(l);}}>수정</button></article>)}</div><footer><button ref={closeButton} onClick={()=>setDetailIds([])}>닫기</button></footer></section></div>}
+    {opened&&<LessonBlockDialog key={detailIds.join('|')} lessons={detail} students={students} title={title} readOnly={readOnly} onClose={()=>setDetailIds([])} onEdit={lesson=>{setDetailIds([]);onEdit(lesson);}} onChange={onBlockChange}/>}
   </div>;
 }
 
@@ -98,7 +93,7 @@ function AssignmentDetails({course}:{course:ScheduleStudent['courses'][number]})
   const [sector,setSector]=useState(course.defaultSector);
   const [color,setColor]=useState('');
   const defaultFacilitator=sector==='국어클'?'국어 조교':course.primaryTeacher;
-  return <><label>시간표 섹터<select name="sector" value={sector} onChange={e=>{setSector(e.target.value);setColor('');}}>{course.sectors.map(s=><option key={s}>{s}</option>)}</select></label><p className="assignment-primary">기본 담당: <strong>{course.primaryTeacher}</strong></p><label>이번 수업 진행자<input key={sector} name="facilitator" defaultValue={defaultFacilitator} required maxLength={30}/></label><fieldset className="lesson-palette"><legend>수업 색상</legend><div className="palette-options">{[{value:'',label:'기본 색상'},...timetableColors].map(option=><label className={'palette-swatch'+(color===option.value?' selected-swatch':'')} key={option.value} title={option.label+(option.value?' '+option.value:'')}><input type="radio" name="color" value={option.value} checked={color===option.value} onChange={()=>setColor(option.value)} aria-label={option.label}/><span style={{background:option.value||defaultLessonColor(course.subject,sector)}} aria-hidden="true">{color===option.value?'✓':''}</span></label>)}</div><p className="palette-selection" role="status">{timetableColors.find(option=>option.value===color)?.label||'기본 색상'}{color?' · '+color:''}</p></fieldset>{sector==='국어클'&&<small className="muted">조교 또는 이번 클리닉을 진행하는 담당 선생님으로 수정할 수 있어요.</small>}</>;
+  return <><label>시간표 섹터<select name="sector" value={sector} onChange={e=>{setSector(e.target.value);setColor('');}}>{course.sectors.map(s=><option key={s}>{s}</option>)}</select></label><p className="assignment-primary">기본 담당: <strong>{course.primaryTeacher}</strong></p><label>이번 수업 진행자<input key={sector} name="facilitator" defaultValue={defaultFacilitator} required maxLength={30}/></label><LessonColorPalette subject={course.subject} sector={sector} value={color} onChange={setColor}/>{sector==='국어클'&&<small className="muted">조교 또는 이번 클리닉을 진행하는 담당 선생님으로 수정할 수 있어요.</small>}</>;
 }
 
 function MultiDayTimes(){

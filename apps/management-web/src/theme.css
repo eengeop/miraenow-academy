@@ -32,3 +32,5 @@
 [data-theme=dark] .pdf-preview{color-scheme:light}
 @media(max-width:640px){.aside-settings{padding-top:10px;display:flex;justify-content:flex-end;align-items:center;margin-top:0;gap:12px}.aside-settings>small{display:none}.settings-launch{padding:6px 12px;font-size:12px}.settings-launch>span{font-size:17px}.settings-dialog{padding:20px}.settings-section .theme-options{padding:8px;gap:5px}}
 @media print{[data-theme=dark] .personal-sheet,[data-theme=dark] .personal-timetable-dialog{background:white;color:#111}}
+
+[data-theme=dark] .lesson-attendance small{color:#b6c5db}[data-theme=dark] .block-action-panel{border-color:#43546c}

@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import type {ScheduledLesson,ScheduleStudent} from './Timetable';
+import {StudentPicker} from './StudentPicker';
 import {personalTimetableLayout} from './personalTimetableLayout';
 const days=['월','화','수','목','금','토','일'];
 const clock=(minute:number)=>`${String(Math.floor(minute/60)).padStart(2,'0')}:${String(minute%60).padStart(2,'0')}`;
@@ -11,7 +12,7 @@ export function PersonalTimetable({students,lessons,title,initialStudent,onClose
   useEffect(()=>{
     const previous=document.body.style.overflow,focus=document.activeElement as HTMLElement|null;
     document.body.style.overflow='hidden';close.current?.focus();
-    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){event.stopPropagation();onClose();}};
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!(event.target as HTMLElement).closest('.student-picker-menu')){event.stopPropagation();onClose();}};
     document.addEventListener('keydown',escape,true);
     return()=>{document.body.style.overflow=previous;document.removeEventListener('keydown',escape,true);focus?.focus();};
   },[]);
@@ -52,9 +53,9 @@ export function PersonalTimetable({students,lessons,title,initialStudent,onClose
 
   return <div className="overlay personal-overlay"><section className="personal-timetable-dialog" role="dialog" aria-modal="true" aria-label="학부모 전달용 개인 시간표" onKeyDown={event=>{
     if(event.key!=='Tab')return;
-    const controls=event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),select,a[href]');
+    const controls=event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),select,input,a[href]');
     const first=controls[0],last=controls[controls.length-1];
     if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus();}
     else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus();}
-  }}><div className="personal-controls"><div><h2>학부모 전달용 개인 시간표</h2><p>선택한 학생의 수업만 자동으로 담습니다.</p></div><button ref={close} onClick={onClose}>닫기</button><label>학생<select aria-label="개인 시간표 학생" value={studentId} onChange={event=>{setImageUrl('');setStudentId(event.target.value);}}>{students.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label><a className="download-button" href={imageUrl||undefined} download={`${title}-${student?.name||'학생'}.png`} aria-disabled={!imageUrl} onClick={event=>{if(!imageUrl)event.preventDefault();}}>이미지 저장</a><button disabled={!imageUrl} onClick={()=>window.print()}>인쇄·PDF 저장</button></div><div className="personal-sheet">{layout.lessons.length?<canvas ref={canvas} style={{maxWidth:Math.max(480,150+layout.days.length*145)}} aria-label={`${student?.name} ${title} 개인 시간표`}/>:<p className="empty">이 학생에게 배정된 수업이 없습니다.</p>}</div></section></div>;
+  }}><div className="personal-controls"><div><h2>학부모 전달용 개인 시간표</h2><p>선택한 학생의 수업만 자동으로 담습니다.</p></div><button ref={close} onClick={onClose}>닫기</button><StudentPicker students={students} value={studentId} label="학생 찾기" searchLabel="개인 시간표 학생 검색" allowAll={false} onChange={value=>{setImageUrl('');setStudentId(value);}}/><a className="download-button" href={imageUrl||undefined} download={`${title}-${student?.name||'학생'}.png`} aria-disabled={!imageUrl} onClick={event=>{if(!imageUrl)event.preventDefault();}}>이미지 저장</a><button disabled={!imageUrl} onClick={()=>window.print()}>인쇄·PDF 저장</button></div><div className="personal-sheet">{layout.lessons.length?<canvas ref={canvas} style={{maxWidth:Math.max(480,150+layout.days.length*145)}} aria-label={`${student?.name} ${title} 개인 시간표`}/>:<p className="empty">이 학생에게 배정된 수업이 없습니다.</p>}</div></section></div>;
 }

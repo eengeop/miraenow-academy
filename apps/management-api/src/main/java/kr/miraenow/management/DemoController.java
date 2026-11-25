@@ -56,8 +56,9 @@ public class DemoController {
     private final List<Academy> academies=List.of(new Academy("a","가상 A학원"),new Academy("b","가상 B학원"));
     private final TuitionCatalog tuitionCatalog=new TuitionCatalog();
     private final List<Student> students=new CopyOnWriteArrayList<>();
-    private final List<Lesson> lessons=new CopyOnWriteArrayList<>();
+    private volatile List<Lesson> lessons=new CopyOnWriteArrayList<>();
     private final WorkspaceLibrary library;
+    private final MessageLog messageLog;
     record TagsInput(@NotNull @Size(max=20) List<@NotBlank @Size(max=30) String> tags) {}
     private final Clock clock;
     private final TimetableStore timetableStore;
@@ -69,6 +70,7 @@ public class DemoController {
         this.clock=clock;
         this.timetableStore=new TimetableStore(storage);
         this.library=new WorkspaceLibrary(storage==null?null:storage.resolveSibling("library.json"));
+        this.messageLog=new MessageLog(storage==null?null:storage.resolveSibling("messages.json"));
         for(int i=1;i<=6;i++) {
             students.add(new Student("a-"+i,"a","가상학생 "+i,"가상고","고1",List.of(new Course("국어",360000))));
             lessons.add(new Lesson("lesson-a-"+i,"a-"+i,"국어",2,i==6?"15:00":"14:30",i==6?"18:30":"18:00"));
@@ -86,7 +88,7 @@ public class DemoController {
         var loaded=timetableStore.loaded();
         if(loaded!=null){students.clear();students.addAll(loaded.students());lessons.clear();lessons.addAll(loaded.lessons());}
     }
-    private void checkpoint(){timetableStore.checkpoint(clock,students,lessons);}
+    private void checkpoint(){var saved=timetableStore.checkpoint(clock,students,lessons);if(!lessons.equals(saved))lessons=new CopyOnWriteArrayList<>(saved);}
     @Scheduled(cron="59 59 23 L * *",zone="Asia/Seoul")
     synchronized void archiveMonth(){checkpoint();}
     @Scheduled(cron="0 0 0 * * *",zone="Asia/Seoul")
@@ -180,6 +182,27 @@ public class DemoController {
         if(tags.stream().anyMatch(String::isBlank))fail(HttpStatus.BAD_REQUEST,"태그 내용을 입력하세요.");
         return library.tags(academyId,tags);
     }
+    record MessageRecipient(@NotBlank String studentId,@NotNull @Pattern(regexp="학생|부|모|학부모") String target) {}
+    record TestMessage(@NotBlank @Size(max=2000) String text,@NotEmpty @Size(max=450) List<@NotNull @Valid MessageRecipient> recipients,@Min(0) @Max(3) int attachmentCount,@Size(max=40) String scheduledAt) {}
+    @GetMapping("/academies/{academyId}/messages")
+    List<MessageLog.Entry> messageHistory(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){authorize(id,academyId);return messageLog.list(academyId);}
+    @PostMapping("/academies/{academyId}/messages/test") @ResponseStatus(HttpStatus.CREATED)
+    synchronized List<MessageLog.Entry> recordTestMessage(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody TestMessage input){
+        Account sender=authorize(id,academyId);progressStudents();String schedule=null;
+        if(input.scheduledAt()!=null&&!input.scheduledAt().isBlank()){
+            try{var time=OffsetDateTime.parse(input.scheduledAt());if(!time.toInstant().isAfter(clock.instant()))fail(HttpStatus.BAD_REQUEST,"시험 예약은 미래 시각을 선택하세요.");schedule=time.toString();}catch(java.time.format.DateTimeParseException error){fail(HttpStatus.BAD_REQUEST,"예약 시각을 확인하세요.");}
+        }
+        String now=TimetableStore.seoul(clock).toOffsetDateTime().toString();List<MessageLog.Entry> batch=new ArrayList<>();Set<String> unique=new HashSet<>();
+        for(MessageRecipient recipient:input.recipients()){
+            if(!unique.add(recipient.studentId()+":"+recipient.target()))continue;
+            Student student=students.stream().filter(item->item.academyId().equals(academyId)&&item.id().equals(recipient.studentId())&&item.status().equals("ACTIVE")).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.BAD_REQUEST,"소속 학원의 재원생을 선택하세요."));
+            String phone=switch(recipient.target()){case "부"->optional(student.fatherPhone());case "모"->optional(student.motherPhone());case "학부모"->optional(student.parentPhone());default->optional(student.studentPhone());};
+            if(phone.isBlank())fail(HttpStatus.BAD_REQUEST,"연락처가 없는 대상이 있습니다. 명단을 다시 추가하세요.");
+            String label=student.name()+switch(recipient.target()){case "부"->"(부)";case "모"->"(모)";case "학부모"->"(보)";default->"";};
+            batch.add(new MessageLog.Entry(UUID.randomUUID().toString(),academyId,sender.name(),"",label,phone,now,schedule,null,schedule==null?"시험 저장(미발송)":"시험 예약(미발송)",input.attachmentCount()>0?"사진 시험":"문자 시험",input.text(),input.attachmentCount()));
+        }
+        messageLog.add(batch);return List.copyOf(batch);
+    }
     record FolderInput(@NotBlank @Size(max=50) String name,@Size(max=100) String parentId) {}
     record FileLocation(@Size(max=100) String folderId) {}
     private void libraryAccess(String id,String academyId,String scope){authorize(id,academyId);if(scope.equals("documents"))requireFinance(id,academyId);}
@@ -209,8 +232,44 @@ public class DemoController {
     Map<String,Object> timetableMonths(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
         authorize(id,academyId);progressStudents();
         String month=YearMonth.from(TimetableStore.seoul(clock)).toString();
-        return Map.of("month",month,"name",TimetableStore.name(month),"archives",timetableStore.snapshots(academyId).stream().map(s->Map.of("month",s.month(),"name",s.name(),"capturedAt",s.capturedAt(),"source",s.source())).toList());
+        return Map.of("month",month,"name",TimetableStore.name(month),"plans",timetableStore.plans(academyId).stream().map(plan->Map.of("month",plan.month(),"name",TimetableStore.name(plan.month()),"count",plan.lessons().size())).toList(),"archives",timetableStore.snapshots(academyId).stream().map(s->Map.of("month",s.month(),"name",s.name(),"capturedAt",s.capturedAt(),"source",s.source())).toList());
     }
+    record PlanInput(@NotNull @Pattern(regexp="[0-9]{4}-(0[1-9]|1[0-2])") String month,boolean copyCurrent) {}
+    record GroupInput(@NotEmpty @Size(max=150) List<@NotBlank String> studentIds,@NotEmpty @Size(max=7) List<@NotNull @Valid ScheduleInput> times) {}
+    private void futureMonth(String month){
+        YearMonth current=YearMonth.from(TimetableStore.seoul(clock)),target;
+        try{target=YearMonth.parse(month);}catch(Exception error){throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"월을 확인하세요.");}
+        if(!target.isAfter(current)||target.isAfter(current.plusMonths(12)))fail(HttpStatus.BAD_REQUEST,"다음 달부터 12개월 이내의 계획 시간표를 선택하세요.");
+    }
+    @PostMapping("/academies/{academyId}/timetables/plans") @ResponseStatus(HttpStatus.CREATED)
+    synchronized TimetableStore.Plan createPlan(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody PlanInput input){requireFinance(id,academyId);progressStudents();futureMonth(input.month());return timetableStore.createPlan(academyId,input.month(),input.copyCurrent());}
+    @GetMapping("/academies/{academyId}/timetables/plans/{month}")
+    Map<String,Object> planView(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String month){
+        authorize(id,academyId);progressStudents();var plan=timetableStore.plan(academyId,month);
+        var members=students.stream().filter(student->student.academyId().equals(academyId)&&student.status().equals("ACTIVE")).toList();var ids=members.stream().map(Student::id).collect(java.util.stream.Collectors.toSet());
+        return Map.of("month",month,"name",TimetableStore.name(month),"source","PLAN","editable",month.compareTo(YearMonth.from(TimetableStore.seoul(clock)).toString())>0,"students",members.stream().map(student->new TimetableStore.SnapshotStudent(student.id(),student.name(),student.school(),student.grade())).toList(),"lessons",plan.lessons().stream().filter(lesson->ids.contains(lesson.studentId())).toList(),"week",TeachingAssignments.week(academyId));
+    }
+    private List<Lesson> prepareGroup(String academyId,GroupInput input,List<Lesson> existing){
+        if(new HashSet<>(input.studentIds()).size()!=input.studentIds().size())fail(HttpStatus.BAD_REQUEST,"학생을 중복 선택하지 마세요.");
+        if(input.times().stream().map(ScheduleInput::subject).distinct().count()!=1||input.times().stream().map(ScheduleInput::day).distinct().count()!=input.times().size())fail(HttpStatus.BAD_REQUEST,"한 과목에 요일을 중복 없이 선택하세요.");
+        var occupied=new ArrayList<>(existing);List<Lesson> result=new ArrayList<>();
+        for(String student:input.studentIds())for(ScheduleInput time:input.times()){
+            var lesson=prepareLesson(academyId,new ScheduleInput(student,time.subject(),time.day(),time.start(),time.end(),time.sector(),time.facilitator(),time.color()),occupied);occupied.add(lesson);result.add(lesson);
+        }
+        return List.copyOf(result);
+    }
+    @PostMapping("/academies/{academyId}/lessons/group") @ResponseStatus(HttpStatus.CREATED)
+    synchronized List<Lesson> scheduleGroup(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody GroupInput input){authorize(id,academyId);progressStudents();var prepared=prepareGroup(academyId,input,lessons);lessons.addAll(prepared);checkpoint();return prepared;}
+    @PostMapping("/academies/{academyId}/timetables/plans/{month}/lessons/group") @ResponseStatus(HttpStatus.CREATED)
+    synchronized List<Lesson> schedulePlanGroup(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String month,@Valid @RequestBody GroupInput input){authorize(id,academyId);progressStudents();futureMonth(month);var plan=timetableStore.plan(academyId,month);var prepared=prepareGroup(academyId,input,plan.lessons());var next=new ArrayList<>(plan.lessons());next.addAll(prepared);timetableStore.updatePlan(academyId,month,next);return prepared;}
+    @PutMapping("/academies/{academyId}/timetables/plans/{month}/lessons/{lessonId}")
+    synchronized Lesson editPlanLesson(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String month,@PathVariable String lessonId,@Valid @RequestBody ScheduleInput input){
+        authorize(id,academyId);progressStudents();futureMonth(month);var plan=timetableStore.plan(academyId,month);var old=plan.lessons().stream().filter(lesson->lesson.id().equals(lessonId)).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
+        if(!old.studentId().equals(input.studentId())||!old.subject().equals(input.subject()))fail(HttpStatus.BAD_REQUEST,"기존 학생과 과목만 수정하세요.");
+        var value=prepareLesson(academyId,input,plan.lessons().stream().filter(lesson->!lesson.id().equals(lessonId)).toList());var updated=new Lesson(old.id(),old.studentId(),old.subject(),value.day(),value.start(),value.end(),old.sector(),old.primaryTeacher(),old.facilitator(),old.color());timetableStore.updatePlan(academyId,month,plan.lessons().stream().map(lesson->lesson.id().equals(lessonId)?updated:lesson).toList());return updated;
+    }
+    @DeleteMapping("/academies/{academyId}/timetables/plans/{month}/lessons/{lessonId}") @ResponseStatus(HttpStatus.NO_CONTENT)
+    synchronized void removePlanLesson(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String month,@PathVariable String lessonId){authorize(id,academyId);progressStudents();futureMonth(month);var plan=timetableStore.plan(academyId,month);if(plan.lessons().stream().noneMatch(lesson->lesson.id().equals(lessonId)))fail(HttpStatus.NOT_FOUND,"배정이 없습니다.");timetableStore.updatePlan(academyId,month,plan.lessons().stream().filter(lesson->!lesson.id().equals(lessonId)).toList());}
     @GetMapping("/academies/{academyId}/timetables/{month}")
     TimetableStore.Snapshot archivedTimetable(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String month){
         authorize(id,academyId);progressStudents();

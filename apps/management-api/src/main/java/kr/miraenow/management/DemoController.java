@@ -24,15 +24,18 @@ public class DemoController {
         @NotEmpty @Size(max=4) List<@Valid Course> courses,
         @Size(max=25) @Pattern(regexp="^$|[0-9+() -]{7,25}") String studentPhone,
         @Size(max=25) @Pattern(regexp="^$|[0-9+() -]{7,25}") String parentPhone,
-        @Size(max=1000) String notes) {
+        @Size(max=1000) String notes, @Size(max=25) @Pattern(regexp="^$|[0-9+() -]{7,25}") String fatherPhone, @Size(max=25) @Pattern(regexp="^$|[0-9+() -]{7,25}") String motherPhone) {
+        Enrollment(String name,String school,String grade,List<Course> courses,String studentPhone,String parentPhone,String notes){this(name,school,grade,courses,studentPhone,parentPhone,notes,"","");}
         Enrollment(String name,String school,String grade,List<Course> courses){this(name,school,grade,courses,"","","");}
     }
     record Student(String id, String academyId, String name, String school, String grade, List<Course> courses,
-                   String studentPhone,String parentPhone,String notes,int academicYear,String status) {
+                   String studentPhone,String parentPhone,String notes,int academicYear,String status,String fatherPhone,String motherPhone) {
+        Student(String id,String academyId,String name,String school,String grade,List<Course> courses,String studentPhone,String parentPhone,String notes,int academicYear,String status){this(id,academyId,name,school,grade,courses,studentPhone,parentPhone,notes,academicYear,status,"","");}
         Student(String id,String academyId,String name,String school,String grade,List<Course> courses){this(id,academyId,name,school,grade,courses,"","","",2026,"ACTIVE");}
     }
     record ContactInput(@Size(max=25) @Pattern(regexp="^$|[0-9+() -]{7,25}") String studentPhone,
-        @Size(max=25) @Pattern(regexp="^$|[0-9+() -]{7,25}") String parentPhone,@Size(max=1000) String notes,@Size(max=30) String school) {
+        @Size(max=25) @Pattern(regexp="^$|[0-9+() -]{7,25}") String parentPhone,@Size(max=1000) String notes,@Size(max=30) String school, @Size(max=25) @Pattern(regexp="^$|[0-9+() -]{7,25}") String fatherPhone, @Size(max=25) @Pattern(regexp="^$|[0-9+() -]{7,25}") String motherPhone) {
+        ContactInput(String studentPhone,String parentPhone,String notes,String school){this(studentPhone,parentPhone,notes,school,null,null);}
         ContactInput(String studentPhone,String parentPhone,String notes){this(studentPhone,parentPhone,notes,null);}
     }
     private String optional(String value){return value==null?"":value.strip();}
@@ -54,7 +57,7 @@ public class DemoController {
     private final TuitionCatalog tuitionCatalog=new TuitionCatalog();
     private final List<Student> students=new CopyOnWriteArrayList<>();
     private final List<Lesson> lessons=new CopyOnWriteArrayList<>();
-    private final java.util.concurrent.ConcurrentMap<String,List<String>> materialTags=new java.util.concurrent.ConcurrentHashMap<>();
+    private final WorkspaceLibrary library;
     record TagsInput(@NotNull @Size(max=20) List<@NotBlank @Size(max=30) String> tags) {}
     private final Clock clock;
     private final TimetableStore timetableStore;
@@ -65,6 +68,7 @@ public class DemoController {
     DemoController(Clock clock,java.nio.file.Path storage) {
         this.clock=clock;
         this.timetableStore=new TimetableStore(storage);
+        this.library=new WorkspaceLibrary(storage==null?null:storage.resolveSibling("library.json"));
         for(int i=1;i<=6;i++) {
             students.add(new Student("a-"+i,"a","가상학생 "+i,"가상고","고1",List.of(new Course("국어",360000))));
             lessons.add(new Lesson("lesson-a-"+i,"a-"+i,"국어",2,i==6?"15:00":"14:30",i==6?"18:30":"18:00"));
@@ -91,7 +95,7 @@ public class DemoController {
         for(int i=0;i<students.size();i++){
             Student s=students.get(i);
             var result=AcademicProgression.apply(s.school(),s.grade(),s.academicYear(),s.status(),LocalDate.now(clock));
-            students.set(i,new Student(s.id(),s.academyId(),s.name(),result.school(),result.grade(),s.courses(),s.studentPhone(),s.parentPhone(),s.notes(),result.academicYear(),result.status()));
+            students.set(i,new Student(s.id(),s.academyId(),s.name(),result.school(),result.grade(),s.courses(),s.studentPhone(),s.parentPhone(),s.notes(),result.academicYear(),result.status(),optional(s.fatherPhone()),optional(s.motherPhone())));
         }
         checkpoint();
     }
@@ -111,7 +115,7 @@ public class DemoController {
     private boolean finance(Account a) {return !a.role().equals("TEACHER");}
     private Map<String,Object> view(Student s,Account a) {
         Map<String,Object> result=new LinkedHashMap<>();
-        result.put("id",s.id());result.put("academyId",s.academyId());result.put("name",s.name());result.put("school",s.school());result.put("grade",s.grade());result.put("studentPhone",s.studentPhone());result.put("parentPhone",s.parentPhone());result.put("notes",s.notes());result.put("status",s.status());result.put("academicYear",s.academicYear());result.put("schoolPending",s.school().isBlank());
+        result.put("id",s.id());result.put("academyId",s.academyId());result.put("name",s.name());result.put("school",s.school());result.put("grade",s.grade());result.put("studentPhone",s.studentPhone());result.put("parentPhone",s.parentPhone());result.put("fatherPhone",optional(s.fatherPhone()));result.put("motherPhone",optional(s.motherPhone()));result.put("notes",s.notes());result.put("status",s.status());result.put("academicYear",s.academicYear());result.put("schoolPending",s.school().isBlank());
         result.put("courses",s.courses().stream().map(c->{Map<String,Object> course=new LinkedHashMap<>();course.put("subject",c.subject());
             course.put("primaryTeacher",TeachingAssignments.primary(s.academyId(),s.grade(),c.subject()));
             course.put("defaultSector",TeachingAssignments.defaultSector(s.academyId(),s.grade(),c.subject()));
@@ -148,7 +152,7 @@ public class DemoController {
                 .orElseThrow(()->new ResponseStatusException(HttpStatus.BAD_REQUEST,"학년·과목에 맞는 원비표를 다시 선택하세요."));
             return new Course(c.subject(),c.monthlyFee(),rate.id(),rate.course(),rate.weeklyLessons());
         }).toList();
-        Student s=new Student(UUID.randomUUID().toString(),academyId,input.name().strip(),input.school().strip(),input.grade(),courses,optional(input.studentPhone()),optional(input.parentPhone()),optional(input.notes()),AcademicProgression.academicYear(LocalDate.now(clock)),"ACTIVE");students.add(s);
+        Student s=new Student(UUID.randomUUID().toString(),academyId,input.name().strip(),input.school().strip(),input.grade(),courses,optional(input.studentPhone()),optional(input.parentPhone()),optional(input.notes()),AcademicProgression.academicYear(LocalDate.now(clock)),"ACTIVE",optional(input.fatherPhone()),optional(input.motherPhone()));students.add(s);
         progressStudents();
         return view(students.stream().filter(x->x.id().equals(s.id())).findFirst().orElseThrow(),a);
 
@@ -159,7 +163,7 @@ public class DemoController {
         for(int i=0;i<students.size();i++){
             Student previous=students.get(i);
             if(previous.id().equals(studentId)&&previous.academyId().equals(academyId)){
-                Student updated=new Student(previous.id(),previous.academyId(),previous.name(),input.school()==null?previous.school():input.school().strip(),previous.grade(),previous.courses(),optional(input.studentPhone()),optional(input.parentPhone()),optional(input.notes()),previous.academicYear(),previous.status());
+                Student updated=new Student(previous.id(),previous.academyId(),previous.name(),input.school()==null?previous.school():input.school().strip(),previous.grade(),previous.courses(),optional(input.studentPhone()),optional(input.parentPhone()),optional(input.notes()),previous.academicYear(),previous.status(),input.fatherPhone()==null?optional(previous.fatherPhone()):optional(input.fatherPhone()),input.motherPhone()==null?optional(previous.motherPhone()):optional(input.motherPhone()));
                 students.set(i,updated);checkpoint();return view(updated,account(id));
             }
         }
@@ -167,15 +171,28 @@ public class DemoController {
     }
     @GetMapping("/academies/{academyId}/materials/sample/tags")
     List<String> materialTags(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
-        authorize(id,academyId);return materialTags.getOrDefault(academyId,List.of("가상학생1"));
+        authorize(id,academyId);return library.tags(academyId);
     }
     @PutMapping("/academies/{academyId}/materials/sample/tags")
     List<String> saveMaterialTags(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody TagsInput input){
         authorize(id,academyId);
         List<String> tags=input.tags().stream().map(t->t.replaceAll("[\\s#]", "").toLowerCase(Locale.ROOT)).distinct().toList();
         if(tags.stream().anyMatch(String::isBlank))fail(HttpStatus.BAD_REQUEST,"태그 내용을 입력하세요.");
-        materialTags.put(academyId,tags);return tags;
+        return library.tags(academyId,tags);
     }
+    record FolderInput(@NotBlank @Size(max=50) String name,@Size(max=100) String parentId) {}
+    record FileLocation(@Size(max=100) String folderId) {}
+    private void libraryAccess(String id,String academyId,String scope){authorize(id,academyId);if(scope.equals("documents"))requireFinance(id,academyId);}
+    @GetMapping("/academies/{academyId}/library/{scope}")
+    WorkspaceLibrary.Library library(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String scope){libraryAccess(id,academyId,scope);return library.get(academyId,scope);}
+    @PostMapping("/academies/{academyId}/library/{scope}/folders") @ResponseStatus(HttpStatus.CREATED)
+    WorkspaceLibrary.Folder createFolder(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String scope,@Valid @RequestBody FolderInput input){libraryAccess(id,academyId,scope);return library.folder(academyId,scope,null,input.name(),input.parentId());}
+    @PutMapping("/academies/{academyId}/library/{scope}/folders/{folderId}")
+    WorkspaceLibrary.Folder editFolder(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String scope,@PathVariable String folderId,@Valid @RequestBody FolderInput input){libraryAccess(id,academyId,scope);return library.folder(academyId,scope,folderId,input.name(),input.parentId());}
+    @DeleteMapping("/academies/{academyId}/library/{scope}/folders/{folderId}") @ResponseStatus(HttpStatus.NO_CONTENT)
+    void removeFolder(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String scope,@PathVariable String folderId){libraryAccess(id,academyId,scope);library.removeFolder(academyId,scope,folderId);}
+    @PutMapping("/academies/{academyId}/library/{scope}/files/{fileId}/folder")
+    WorkspaceLibrary.Library moveFile(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String scope,@PathVariable String fileId,@Valid @RequestBody FileLocation input){libraryAccess(id,academyId,scope);return library.moveFile(academyId,scope,fileId,input.folderId());}
     @GetMapping("/academies/{academyId}/documents")
     Map<String,Object> documents(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
         requireFinance(id,academyId);

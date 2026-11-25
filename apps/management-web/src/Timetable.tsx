@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {StudentPicker} from './StudentPicker';
+import {PersonalTimetable} from './PersonalTimetable';
 import {studentLabel} from './studentLabel';
 import {groupLessons} from './timetableGrouping';
 import {WeeklyTimetable} from './WeeklyTimetable';
@@ -19,7 +20,7 @@ export function Timetable({students,lessons,sectors,week,loading,onEdit,onAdd,re
 }){
   const [view,setView]=useState('day'),[day,setDay]=useState(today),[student,setStudent]=useState('');
   const [subject,setSubject]=useState(''),[sector,setSector]=useState(''),[full,setFull]=useState(false);
-  const [detailIds,setDetailIds]=useState<string[]>([]);
+  const [detailIds,setDetailIds]=useState<string[]>([]),[personal,setPersonal]=useState(false);
   const closeButton=useRef<HTMLButtonElement>(null);
   const opener=useRef<HTMLButtonElement|null>(null);
   const detail=lessons.filter(l=>detailIds.includes(l.id));
@@ -49,6 +50,7 @@ export function Timetable({students,lessons,sectors,week,loading,onEdit,onAdd,re
       <label>섹터<select aria-label="시간표 섹터" value={sector} onChange={e=>setSector(e.target.value)}><option value="">전체 섹터</option>{sectors.map(s=><option key={s}>{s}</option>)}</select></label>
       <button aria-pressed={full} onClick={()=>setFull(!full)}>{full?'전체 화면 닫기':'전체 화면'}</button>
       {!readOnly&&<button className="primary" disabled={loading||!students.length} onClick={onAdd}>＋ 수업 배정</button>}
+      <button disabled={loading||!students.length} onClick={()=>setPersonal(true)}>개인 시간표</button>
     </div>
     <div className="timetable-daybar">{view==='day'?<div className="weekday-buttons" aria-label="요일 선택">{days.map((d,i)=><button key={d} aria-pressed={day===i+1} className={day===i+1?'chosen-view':''} onClick={()=>setDay(i+1)}>{d}<span>요일</span></button>)}<button onClick={()=>setDay(today())}>오늘</button></div>:<strong>주간 시간표 · 요일 범위 선택</strong>}<span className="muted">수업을 누르면 학생별 시간을 확인할 수 있어요.</span></div>
     {view==='week'?<WeeklyTimetable week={week} lessons={visible} students={students} onOpen={showDetail}/>:<div className="sector-scroll" role="region" aria-label="시간표 가로 세로 스크롤" tabIndex={0}>
@@ -71,6 +73,7 @@ export function Timetable({students,lessons,sectors,week,loading,onEdit,onAdd,re
       </div>
     </div>}
     <p className="footnote" role="status">{loading?'시간표 불러오는 중…':`${view==='day'?days[day-1]+'요일 · ':''}${view==='day'?'현재 보기':'전체 조건의 배정'} ${visible.filter(l=>view==='week'||l.day===day).length}건 · 시간 미배정 학생 ${students.filter(s=>!lessons.some(l=>l.studentId===s.id)).length}명`}{!loading&&!visible.some(l=>view==='week'||l.day===day)&&' · 다른 요일을 선택하거나 수업을 배정해 주세요.'}</p>
+    {personal&&<PersonalTimetable students={students} lessons={lessons} title={title} initialStudent={student} onClose={()=>setPersonal(false)}/>}
     {opened&&<div className="overlay timetable-overlay"><section className="dialog" role="dialog" aria-modal="true" aria-label="수업 상세" onKeyDown={event=>{
       if(event.key!=='Tab')return;
       const buttons=event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)');

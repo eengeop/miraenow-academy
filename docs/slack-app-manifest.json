@@ -1,6 +1,14 @@
 {
   "display_information": {"name": "MiraeNow Weekly News"},
-  "features": {"bot_user": {"display_name": "MiraeNow News", "always_online": false}},
-  "oauth_config": {"scopes": {"bot": ["groups:history"]}},
-  "settings": {"org_deploy_enabled": false, "socket_mode_enabled": false, "token_rotation_enabled": false}
+  "features": {
+    "bot_user": {"display_name": "MiraeNow News", "always_online": false},
+    "slash_commands": [
+      {"command":"/공지","description":"학원 프로그램에 공지 등록","should_escape":true},
+      {"command":"/보강","description":"학원 프로그램에 보강 등록","should_escape":true},
+      {"command":"/결석","description":"학원 프로그램에 결석 등록","should_escape":true},
+      {"command":"/신규","description":"학원 프로그램에 신규 문의 등록","should_escape":true}
+    ]
+  },
+  "oauth_config": {"scopes": {"bot": ["commands"]}},
+  "settings": {"interactivity":{"is_enabled":true},"org_deploy_enabled": false, "socket_mode_enabled": true, "token_rotation_enabled": false}
 }

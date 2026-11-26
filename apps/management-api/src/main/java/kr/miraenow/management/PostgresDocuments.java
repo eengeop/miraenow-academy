@@ -2,6 +2,7 @@ package kr.miraenow.management;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
 import java.sql.*;
 import java.util.*;
 import org.flywaydb.core.Flyway;
@@ -13,13 +14,28 @@ import tools.jackson.databind.json.JsonMapper;
 /** Optimistic revisions prevent a stale process from overwriting a newer committed aggregate. */
 final class PostgresDocuments implements AutoCloseable {
     private final String url,user,password,namespace;
+    private final Map<String,String> jdbcSettings;
     private final JsonMapper json=JsonMapper.builder().build();
     private final Map<String,StateDocument> documents=new HashMap<>();
     private boolean failed;
-    PostgresDocuments(String url,String user,String password,String namespace){
+    PostgresDocuments(String url,String user,String password,String namespace){this(url,user,password,namespace,"");}
+    PostgresDocuments(String url,String user,String password,String namespace,String rootCertificate){
         validate(url,user,password,namespace);this.url=url;this.user=user;this.password=password;this.namespace=namespace;
-        try{Flyway.configure().dataSource(url,user,password).schemas("miraenow_private").defaultSchema("miraenow_private")
-                .jdbcProperties(Map.of("connectTimeout","5","socketTimeout","10")).connectRetries(0)
+        var settings=new HashMap<>(Map.of("connectTimeout","5","socketTimeout","10"));
+        if(!rootCertificate.isBlank()){
+            try{
+                if(url.toLowerCase(Locale.ROOT).contains("sslfactory="))throw new IllegalArgumentException();
+                Path certificate=Path.of(rootCertificate).toAbsolutePath().normalize();
+                try(var input=Files.newInputStream(certificate)){
+                    var parsed=(java.security.cert.X509Certificate)java.security.cert.CertificateFactory.getInstance("X.509").generateCertificate(input);
+                    parsed.checkValidity();if(parsed.getBasicConstraints()<0)throw new IllegalArgumentException();
+                }
+                settings.put("sslrootcert",certificate.toString());
+            }catch(Exception ignored){throw new IllegalArgumentException("DB 인증서 파일을 확인하세요. 인증서를 지정할 때 URL의 sslfactory 항목은 제거해야 합니다.");}
+        }
+        jdbcSettings=Map.copyOf(settings);
+        try{Flyway.configure().jdbcProperties(jdbcSettings).dataSource(url,user,password).schemas("miraenow_private").defaultSchema("miraenow_private")
+                .connectRetries(0)
                 .locations("classpath:db/migration").cleanDisabled(true).load().migrate();}
         catch(Exception ignored){throw new IllegalStateException("PostgreSQL 연결 또는 스키마 준비에 실패했습니다. 연결 설정을 확인하세요. 로컬 저장으로 전환하지 않았습니다.");}
     }
@@ -42,7 +58,7 @@ final class PostgresDocuments implements AutoCloseable {
     }
     private Connection connect() throws SQLException {
         Properties props=new Properties();props.setProperty("user",user);props.setProperty("password",password);
-        props.setProperty("connectTimeout","5");props.setProperty("socketTimeout","10");props.setProperty("ApplicationName","miraenow-demo");
+        jdbcSettings.forEach(props::setProperty);props.setProperty("ApplicationName","miraenow-demo");
         return DriverManager.getConnection(url,props);
     }
     synchronized void check(){if(failed)throw unavailable();}

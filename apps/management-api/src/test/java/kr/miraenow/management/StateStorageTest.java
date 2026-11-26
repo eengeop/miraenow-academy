@@ -31,4 +31,11 @@ class StateStorageTest {
         var file=directory.resolve("tuition.json");Files.writeString(file,"not-json");
         assertThrows(IllegalStateException.class,()->new TuitionCatalog(StateDocument.local(file)));assertEquals("not-json",Files.readString(file));
     }
+    @Test void missingAndInvalidCertificateFailBeforeNetworkWithoutExposingConnection()throws Exception{
+        var invalid=directory.resolve("invalid.crt");Files.writeString(invalid,"not a certificate");
+        for(String certificate:List.of(directory.resolve("missing.crt").toString(),invalid.toString())){
+            var error=assertThrows(IllegalArgumentException.class,()->new PostgresDocuments("jdbc:postgresql://private-host.test/postgres?sslmode=verify-full","private-user","private-password","demo",certificate));
+            assertFalse(error.toString().contains("private-password"));assertFalse(error.toString().contains("private-host"));assertNull(error.getCause());
+        }
+    }
 }

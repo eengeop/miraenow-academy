@@ -32,13 +32,14 @@ Flyway가 비공개 `miraenow_private` 스키마를 준비하고 변경 버전�
 ```properties
 # 연결 검사 전에는 file을 유지한다.
 miraenow.persistence=file
-miraenow.postgres.url=jdbc:postgresql://POOLER_HOST:5432/postgres?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory
+miraenow.postgres.url=jdbc:postgresql://POOLER_HOST:5432/postgres?sslmode=verify-full
 miraenow.postgres.username=postgres.PROJECT_REFERENCE
 miraenow.postgres.password=DB_PASSWORD
 miraenow.postgres.namespace=demo
+miraenow.postgres.ssl-root-cert=private/supabase-ca.crt
 ```
 
-DB 사용자/비밀번호는 URL과 분리한다. JDBC URL은 비밀번호를 포함하면 거부한다. 외부 DB는 서버 인증서를 검사하는 `sslmode=verify-full`을 요구한다. `DefaultJavaSSLFactory`는 Java 신뢰 저장소를 사용한다. 비밀번호에 역슬래시가 있다면 properties 파일에서는 `\\`로 이스케이프한다. 배포 시에는 환경 변수나 호스팅 서비스의 비밀 설정을 사용한다.
+DB 사용자/비밀번호는 URL과 분리한다. JDBC URL은 비밀번호를 포함하면 거부한다. 외부 DB는 서버 인증서를 검사하는 `sslmode=verify-full`을 요구한다. Supabase는 프로젝트의 Database Settings → SSL Configuration에서 받은 CA 인증서를 `private/supabase-ca.crt`에 저장하고 `ssl-root-cert`로 지정한다. Java 기본 신뢰 저장소만으로는 Supabase pooler 인증서를 검증하지 못할 수 있다. 이 설정에서는 URL의 `sslfactory` 항목을 제거해 PostgreSQL 드라이버가 지정한 CA 파일로 검증하게 한다. OS·Java 전체의 신뢰 설정은 변경하지 않는다. 비밀번호에 역슬래시가 있다면 properties 파일에서는 `\\`로 이스케이프한다. 배포 시에는 환경 변수나 호스팅 서비스의 비밀 설정을 사용하고 인증서 파일 경로도 배포 환경에 맞게 지정한다.
 
 연결 검증용 서버는 별도 포트·별도 namespace에서 시작하고 Slack 명령 수신을 끈다. 빈 DB는 기존 로컬 자료를 가져오지 않고 가상 초기 자료로 시작한다. 검증 후 사용할 저장 방식을 명시적으로 `postgres`로 바꾼다. 현재 PC 자료를 클라우드로 옮기는 작업은 범위와 내용을 따로 확인한 뒤 진행한다.
 
@@ -65,6 +66,8 @@ cd apps/management-api
 
 시험 DB는 `codex_test` 소유의 별도 클러스터로 준비한다. 통합 테스트는 주소가 127.0.0.1이고 DB 이름이 `miraenow_test`인 경우만 허용하며, 테스트마다 다른 namespace를 쓴다. 실제 Supabase·사용자 자료·Slack에는 연결하지 않는다.
 
-검증 결과: PostgreSQL 16의 실제 DB 통합 테스트 5건을 포함한 백엔드 75건, Node 63건, 프런트엔드 타입 검사·빌드 통과. 여섯 저장 영역의 재구성 후 복원, 교사 개인 기록·학원 분리, Slack 제출 중복 방지, revision 충돌, 비공개 스키마 접근 차단, DB 연결 실패 시 로컬 미전환을 확인했다. 별도 가상 서버의 브라우저에서 원비를 수정하고 서버 프로세스를 다시 시작한 뒤에도 금액·비고가 유지됐다. HTTP 저장 충돌 뒤에는 해당 요청과 후속 조회 모두 503으로 차단되는 것을 확인했다. 실제 Supabase 연결과 인증·배포는 아직 완료하지 않았다.
+검증 결과: PostgreSQL 16의 실제 DB 통합 테스트 5건을 포함한 백엔드 76건 통과. Node 63건과 프런트엔드 타입 검사·빌드는 저장 전환 단계에서 통과했으며 이후에는 서버의 CA 설정만 변경했다. 여섯 저장 영역의 재구성 후 복원, 교사 개인 기록·학원 분리, Slack 제출 중복 방지, revision 충돌, 비공개 스키마 접근 차단, DB 연결 실패 시 로컬 미전환, 잘못된 인증서 거부를 확인했다. 별도 가상 서버의 브라우저에서 원비를 수정하고 서버 프로세스를 다시 시작한 뒤에도 금액·비고가 유지됐다. HTTP 저장 충돌 뒤에는 해당 요청과 후속 조회 모두 503으로 차단되는 것을 확인했다.
+
+실제 Supabase Session pooler도 전용 CA와 `verify-full`로 연결하고 비공개 스키마를 준비했다. 별도 시험 namespace에서 가상 학생·교사 메모·원비표·폴더·미발송 기록을 저장한 뒤 서버 프로세스를 재시작해 모두 복원됨을 확인했다. 다른 교사의 개인 기록은 노출되지 않았고 다른 학원 직원의 조회는 403으로 차단됐다. 기존 PC 학생 자료나 Slack 내용을 클라우드로 옮기지 않았고 로컬 파일 모드와 Slack 수신도 유지했다. 실제 로그인·클라우드 웹 서버 배포는 아직 완료하지 않았다.
 
 공식 참고: [Supabase DB 연결](https://supabase.com/docs/guides/database/connecting-to-postgres), [PSQL·인증서 검사](https://supabase.com/docs/guides/database/psql).

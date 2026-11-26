@@ -17,11 +17,13 @@ class StateStorage implements AutoCloseable {
             @Value("${miraenow.postgres.url:}") String url,
             @Value("${miraenow.postgres.username:}") String username,
             @Value("${miraenow.postgres.password:}") String password,
-            @Value("${miraenow.postgres.namespace:demo}") String namespace){
+            @Value("${miraenow.postgres.namespace:demo}") String namespace,
+            @Value("${miraenow.postgres.ssl-root-cert:}") String rootCertificate){
         this.directory=Path.of(directory);
         if(!Set.of("file","postgres").contains(mode))throw new IllegalArgumentException("저장 방식은 file 또는 postgres로 지정하세요.");
-        postgres=mode.equals("postgres")?new PostgresDocuments(url,username,password,namespace):null;
+        postgres=mode.equals("postgres")?new PostgresDocuments(url,username,password,namespace,rootCertificate):null;
     }
+    StateStorage(String directory,String mode,String url,String username,String password,String namespace){this(directory,mode,url,username,password,namespace,"");}
     // Existing isolated tests keep their in-memory/file behavior, without loading private configuration.
     StateStorage(Path timetable){directory=timetable==null?null:timetable.toAbsolutePath().getParent();postgres=null;if(timetable!=null)documents.put("timetable",StateDocument.local(timetable));}
     synchronized StateDocument document(String key){

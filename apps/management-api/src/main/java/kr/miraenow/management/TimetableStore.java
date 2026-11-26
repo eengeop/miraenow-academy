@@ -13,14 +13,16 @@ final class TimetableStore {
                     List<SnapshotStudent> students,List<DemoController.Lesson> lessons,List<TeachingAssignments.WeeklyDay> week) {}
     record Plan(String academyId,String month,List<DemoController.Lesson> lessons) {}
     record State(String month,List<DemoController.Student> students,List<DemoController.Lesson> lessons,List<Snapshot> snapshots,List<Plan> plans) {}
-    private final Path file;
+    private final StateDocument document;
     private final JsonMapper json=JsonMapper.builder().build();
     private State state;
 
-    TimetableStore(Path file){
-        this.file=file;
-        if(file!=null&&Files.exists(file)){
-            try{state=json.readValue(Files.readAllBytes(file),State.class);}
+    TimetableStore(Path file){this(StateDocument.local(file),true);}
+    TimetableStore(StateDocument document,boolean backed){
+        this.document=document;
+        byte[] value=document.read();
+        if(value!=null){
+            try{state=json.readValue(value,State.class);}
             catch(Exception error){throw new IllegalStateException("저장된 시간표를 읽지 못했습니다. 원본 파일을 보존하고 확인하세요.",error);}
         }
     }
@@ -93,15 +95,6 @@ final class TimetableStore {
         State next=new State(state.month(),List.copyOf(students),List.copyOf(lessons),List.copyOf(archives),plans);write(next);state=next;
     }
     private void write(State next){
-        if(file==null)return;
-        Path temporary=null;
-        try{
-            Files.createDirectories(file.toAbsolutePath().getParent());
-            temporary=Files.createTempFile(file.toAbsolutePath().getParent(),"timetable-",".tmp");
-            Files.write(temporary,json.writeValueAsBytes(next));
-            try{Files.move(temporary,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
-            catch(AtomicMoveNotSupportedException error){Files.move(temporary,file,StandardCopyOption.REPLACE_EXISTING);}
-        }catch(Exception error){throw new IllegalStateException("시간표 저장에 실패했습니다. 저장 위치를 확인하세요.",error);}
-        finally{if(temporary!=null)try{Files.deleteIfExists(temporary);}catch(IOException ignored){}}
+        document.write(json.writeValueAsBytes(next));
     }
 }

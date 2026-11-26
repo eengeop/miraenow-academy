@@ -17,7 +17,7 @@ public class SlackNewsService {
     record Saved(String id,String academyId,String team,String channel,String actor,String category,String text,String postedAt) {}
     record Draft(String id,String academyId,String team,String channel,String actor,String category,Instant expires) {}
     private final Clock clock;
-    private final Path file;
+    private final StateDocument document;
     private final String team;
     private final Map<String,String> channels;
     private final Map<String,Draft> drafts=new HashMap<>();
@@ -28,19 +28,21 @@ public class SlackNewsService {
     private volatile String connectionMessage="명령어 연결 설정이 필요합니다. 일반 채널 글은 수집하지 않습니다.";
 
     @org.springframework.beans.factory.annotation.Autowired
-    public SlackNewsService(@Value("${miraenow.data-dir:private/management}") String directory,
+    public SlackNewsService(StateStorage storage,
             @Value("${miraenow.slack.team-id:}") String team,
             @Value("${miraenow.slack.a.channel:}") String channelA,
             @Value("${miraenow.slack.b.channel:}") String channelB){
-        this(Path.of(directory,"slack-command-news.json"),Clock.systemUTC(),team.strip(),Map.of("a",channelA.strip(),"b",channelB.strip()));
+        this(storage.document("slack-command-news"),Clock.systemUTC(),team.strip(),Map.of("a",channelA.strip(),"b",channelB.strip()),true);
     }
-    SlackNewsService(Path file,Clock clock,String team,Map<String,String> channels){
-        this.file=file;this.clock=clock;this.team=team;this.channels=Map.copyOf(channels);
-        if(file!=null&&Files.exists(file))try{saved=new ArrayList<>(Arrays.asList(json.readValue(Files.readAllBytes(file),Saved[].class)));}
+    SlackNewsService(Path file,Clock clock,String team,Map<String,String> channels){this(StateDocument.local(file),clock,team,channels,true);}
+    SlackNewsService(StateDocument document,Clock clock,String team,Map<String,String> channels,boolean backed){
+        this.document=document;this.clock=clock;this.team=team;this.channels=Map.copyOf(channels);
+        byte[] value=document.read();if(value!=null)try{saved=new ArrayList<>(Arrays.asList(json.readValue(value,Saved[].class)));}
         catch(Exception ignored){throw new IllegalStateException("Slack 소식 기록을 읽지 못했습니다. 기존 파일을 보존하고 확인하세요.");}
     }
     void connection(boolean connected,String message){this.connected=connected;this.connectionMessage=message;}
     synchronized Draft open(String team,String channel,String actor,String command,String trigger){
+        document.check();
         if(!this.team.matches("T[A-Z0-9]{7,}")||!this.team.equals(team)||actor==null||!actor.matches("[UW][A-Z0-9]{7,}")||!COMMANDS.containsKey(command)||trigger==null||trigger.isBlank())
             throw new IllegalArgumentException("등록할 수 없는 요청입니다.");
         var academy=channels.entrySet().stream().filter(e->!e.getValue().isBlank()&&e.getValue().equals(channel)).map(Map.Entry::getKey).toList();
@@ -56,6 +58,7 @@ public class SlackNewsService {
         drafts.put(draft.id(),draft);triggers.put(trigger,draft.id());return draft;
     }
     synchronized Saved submit(String id,String team,String actor,String text){
+        document.check();
         var existing=saved.stream().filter(s->s.id().equals(id)).findFirst();
         if(existing.isPresent()){
             if(!existing.get().team().equals(team)||!existing.get().actor().equals(actor))throw new IllegalArgumentException("등록할 수 없는 요청입니다.");
@@ -70,6 +73,7 @@ public class SlackNewsService {
         var next=new ArrayList<>(saved);next.add(entry);persist(next);saved=next;return entry;
     }
     synchronized Feed read(String academy){
+        document.check();
         var start=clock.instant().atZone(ZoneId.of("Asia/Seoul")).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         var startInstant=start.atStartOfDay(ZoneId.of("Asia/Seoul")).toInstant();
         var endInstant=start.plusDays(7).atStartOfDay(ZoneId.of("Asia/Seoul")).toInstant();
@@ -81,11 +85,6 @@ public class SlackNewsService {
         return new Feed(state,message,start.toString(),start.plusDays(6).toString(),clock.instant().toString(),false,entries);
     }
     private void persist(List<Saved> next){
-        if(file==null)return;
-        Path temporary=null;
-        try{Files.createDirectories(file.toAbsolutePath().getParent());temporary=Files.createTempFile(file.toAbsolutePath().getParent(),"slack-news-",".tmp");Files.write(temporary,json.writeValueAsBytes(next));
-            try{Files.move(temporary,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}catch(AtomicMoveNotSupportedException ignored){Files.move(temporary,file,StandardCopyOption.REPLACE_EXISTING);}}
-        catch(Exception ignored){throw new IllegalStateException("소식 저장에 실패했습니다. 잠시 후 다시 등록하세요.");}
-        finally{if(temporary!=null)try{Files.deleteIfExists(temporary);}catch(Exception ignored){}}
+        document.write(json.writeValueAsBytes(next));
     }
 }

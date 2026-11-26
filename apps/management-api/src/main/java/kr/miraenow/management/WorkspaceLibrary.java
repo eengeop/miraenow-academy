@@ -11,10 +11,11 @@ final class WorkspaceLibrary {
     record FileEntry(String id,String name,String folderId,List<String> tags) {}
     record Library(List<Folder> folders,List<FileEntry> files) {}
     record State(Map<String,Library> libraries) {}
-    private final Path path;
+    private final StateDocument document;
     private final JsonMapper json=JsonMapper.builder().build();
     private Map<String,Library> libraries=new HashMap<>();
-    WorkspaceLibrary(Path path){this.path=path;if(path!=null&&Files.exists(path))try{libraries=new HashMap<>(json.readValue(Files.readAllBytes(path),State.class).libraries());}catch(Exception error){throw new IllegalStateException("폴더 저장 파일을 읽지 못했습니다. 기존 파일을 보존하고 확인하세요.",error);}}
+    WorkspaceLibrary(Path path){this(StateDocument.local(path),true);}
+    WorkspaceLibrary(StateDocument document,boolean backed){this.document=document;byte[] value=document.read();if(value!=null)try{libraries=new HashMap<>(json.readValue(value,State.class).libraries());}catch(Exception error){throw new IllegalStateException("폴더 저장 자료를 읽지 못했습니다. 기존 자료를 보존하고 확인하세요.");}}
     private ResponseStatusException bad(String message){return new ResponseStatusException(HttpStatus.BAD_REQUEST,message);}
     private String key(String academy,String scope){if(!List.of("materials","documents").contains(scope))throw bad("자료실 구분을 확인하세요.");return academy+":"+scope;}
     synchronized Library get(String academy,String scope){
@@ -55,10 +56,7 @@ final class WorkspaceLibrary {
     }
     private void save(String key,Library library){
         var next=new HashMap<>(libraries);next.put(key,library);
-        if(path!=null){Path temporary=null;try{
-            Files.createDirectories(path.toAbsolutePath().getParent());temporary=Files.createTempFile(path.toAbsolutePath().getParent(),"library-",".tmp");Files.write(temporary,json.writeValueAsBytes(new State(next)));
-            try{Files.move(temporary,path,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}catch(AtomicMoveNotSupportedException error){Files.move(temporary,path,StandardCopyOption.REPLACE_EXISTING);}
-        }catch(Exception error){throw new IllegalStateException("폴더를 저장하지 못했습니다.",error);}finally{if(temporary!=null)try{Files.deleteIfExists(temporary);}catch(Exception ignored){}}}
+        document.write(json.writeValueAsBytes(new State(next)));
         libraries=next;
     }
 }

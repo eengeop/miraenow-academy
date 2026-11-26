@@ -57,7 +57,7 @@ public class DemoController {
         new Account("teacher-dohyeong-a","도형T · 가상 A학원","TEACHER","a"),
         new Account("teacher-seona-a","선아T · 가상 A학원","TEACHER","a"));
     private final List<Academy> academies=List.of(new Academy("a","가상 A학원"),new Academy("b","가상 B학원"));
-    private final TuitionCatalog tuitionCatalog=new TuitionCatalog();
+    private final TuitionCatalog tuitionCatalog;
     private final List<Student> students=new CopyOnWriteArrayList<>();
     private volatile List<Lesson> lessons=new CopyOnWriteArrayList<>();
     private final WorkspaceLibrary library;
@@ -68,14 +68,16 @@ public class DemoController {
     private final TimetableStore timetableStore;
     public DemoController(){this(Clock.system(ZoneId.of("Asia/Seoul")),null);}
     @org.springframework.beans.factory.annotation.Autowired
-    public DemoController(@org.springframework.beans.factory.annotation.Value("${miraenow.data-dir:private/management}") String directory){this(Clock.system(ZoneId.of("Asia/Seoul")),java.nio.file.Path.of(directory,"timetable.json"));}
+    public DemoController(StateStorage storage){this(Clock.system(ZoneId.of("Asia/Seoul")),storage,true);}
     DemoController(Clock clock){this(clock,null);}
-    DemoController(Clock clock,java.nio.file.Path storage) {
+    DemoController(Clock clock,java.nio.file.Path storage){this(clock,new StateStorage(storage),true);}
+    DemoController(Clock clock,StateStorage storage,boolean backed) {
         this.clock=clock;
-        this.timetableStore=new TimetableStore(storage);
-        this.library=new WorkspaceLibrary(storage==null?null:storage.resolveSibling("library.json"));
-        this.messageLog=new MessageLog(storage==null?null:storage.resolveSibling("messages.json"));
-        this.teacherRosters=new TeacherRosterStore(storage==null?null:storage.resolveSibling("teacher-rosters.json"));
+        this.timetableStore=new TimetableStore(storage.document("timetable"),true);
+        this.library=new WorkspaceLibrary(storage.document("library"),true);
+        this.messageLog=new MessageLog(storage.document("messages"),true);
+        this.teacherRosters=new TeacherRosterStore(storage.document("teacher-rosters"),true);
+        this.tuitionCatalog=new TuitionCatalog(storage.document("tuition-rates"));
         for(int i=1;i<=6;i++) {
             students.add(new Student("a-"+i,"a","가상학생 "+i,"가상고","고1",List.of(new Course("국어",360000))));
             lessons.add(new Lesson("lesson-a-"+i,"a-"+i,"국어",2,i==6?"15:00":"14:30",i==6?"18:30":"18:00"));

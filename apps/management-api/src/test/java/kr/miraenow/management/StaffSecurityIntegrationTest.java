@@ -34,6 +34,7 @@ class StaffSecurityIntegrationTest {
     @Autowired StateStorage storage;
     @Autowired StaffDirectory staff;
     MockMvc mvc;
+    @BeforeAll static void requireTestDatabaseRoles()throws Exception{PostgresPersistenceTest.requireIsolatedLocalDatabase();}
     @DynamicPropertySource static void properties(DynamicPropertyRegistry registry){
         String url=System.getenv("MIRAENOW_TEST_DB_URL");
         if(url==null||!url.matches("jdbc:postgresql://127\\.0\\.0\\.1:[0-9]+/miraenow_test"))throw new IllegalStateException("Only isolated local test DB is allowed");

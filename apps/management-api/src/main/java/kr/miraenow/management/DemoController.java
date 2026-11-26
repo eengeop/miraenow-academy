@@ -54,7 +54,7 @@ public class DemoController {
     }
     record ScheduleBatch(@NotEmpty @Size(max=7) List<@NotNull @Valid ScheduleInput> lessons) {}
     private StaffDirectory staffDirectory;
-    private final List<Academy> academies=List.of(new Academy("a","가상 A학원"),new Academy("b","가상 B학원"));
+    private final List<Academy> academies=List.of(new Academy("a","공릉"),new Academy("b","포천"));
     private final TuitionCatalog tuitionCatalog;
     private final List<Student> students=new CopyOnWriteArrayList<>();
     private volatile List<Lesson> lessons=new CopyOnWriteArrayList<>();

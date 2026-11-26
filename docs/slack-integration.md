@@ -1,52 +1,54 @@
-# Slack 이번 주 소식 연결
+# Slack 명령어로 등록한 이번 주 소식
 
-## 이번 단계
+## 수집 범위
 
-Spring Boot 서버가 학원별로 지정된 한 채널의 이번 주 본문 글을 `conversations.history`로 읽는다. 로컬 서버에서 시작할 수 있고, 공개 주소·Events API·Socket Mode는 필요 없다. Slack으로 메시지를 전송하거나 학생·시간표를 변경하지 않는다. ChatGPT의 Slack 연결과 프로그램의 Slack 앱은 별개다. 개인용 연결 토큰을 프로그램으로 복사하지 않는다.
+일반 채널 글 조회를 제거했다. 프로그램은 `conversations.history`를 호출하지 않으며, `[보강]` 같은 문구가 있어도 일반 글은 가져오지 않는다. 명령어로 열린 입력창에서 등록한 내용만 학원별로 저장한다. Slack Events API 메시지 이벤트도 구독하지 않는다.
 
-계정 선택은 데모 권한이므로 실제 인증이 아니다. 서버는 127.0.0.1에만 바인딩한다. 실제 채널을 연결한 상태로 공개 배포·외부 터널을 열지 않는다. 운영 전 로그인·학원별 권한과 접근 기록을 구현해야 한다.
+명령어는 `/공지`, `/보강`, `/결석`, `/신규`다. 사용자가 네 명령어의 실제 Slack 실행 확인 완료를 알려줬다. 실제 `/보강` 실행의 입력창 제출→프로그램 저장·표시는 서버 조회로도 확인했으며 해당 학원에 보강 1건이 저장되고 다른 학원에는 표시되지 않았다. 봇의 `commands` 권한과 Socket Mode 연결도 확인했다. `/공지`·`/결석`·`/신규`의 실제 실행 결과는 사용자 확인에 근거하며, 별도로 실제 내용을 읽거나 캡처하지 않았다.
 
-## 앱 설정
+연결 과정에서 `invalid_url`이 보고됐다. 앱 토큰이 대상 앱과 일치함을 확인하고 Request URL을 사용하지 않는 manifest를 안내한 뒤, 사용자가 ‘학원 프로그램에 보강 등록’ 설명의 명령으로 저장 성공을 확인했다. 오류의 단일 원인이 URL 값인지 명령 선택인지까지는 확정하지 않는다. 명령 이름이 겹치는 경우에는 실행할 앱과 설명도 확인한다.
 
-1. [Slack 앱 관리](https://api.slack.com/apps) → Create New App → From a manifest에서 아래 JSON을 사용하고, 연결할 워크스페이스를 선택한다. 이름은 바꿔도 된다.
-2. 비공개 채널 읽기만 필요한 최초 설정은 `groups:history`만 사용한다. 공개 채널을 연결할 때만 `channels:history`를 추가한다. DM·전체 사용자 정보·메시지 쓰기 권한은 요청하지 않는다.
-3. OAuth & Permissions → Install to Workspace. 권한 변경 후에는 다시 설치한다. Bot User OAuth Token(`xoxb-…`)을 복사해 **로컬 설정 파일에만** 저장한다. 채팅·GitHub·브라우저 코드에 넣지 않는다.
-4. 대상 채널 → 채널 세부정보 → Integrations → Add apps로 앱을 추가한다. 비공개 채널은 초대가 필요하다. 관리자가 앱 설치 승인을 요구하면 승인을 받아야 한다.
-5. 채널 세부정보 하단에서 Channel ID를 복사한다. 한 채널을 두 학원에 연결하지 않는다.
+이번 단계에서는 입력창 내용을 프로그램에만 저장한다. Slack 채널에 글을 게시하거나 기존 채널 글·댓글·첨부파일과 동기화하지 않는다. 명령어 뒤에 적은 내용은 입력창 초안으로 채워지며, 등록 전에 수정·취소할 수 있다.
 
-```json
-{
-  "display_information": {"name": "MiraeNow Weekly News"},
-  "features": {"bot_user": {"display_name": "MiraeNow News", "always_online": false}},
-  "oauth_config": {"scopes": {"bot": ["groups:history"]}},
-  "settings": {"org_deploy_enabled": false, "socket_mode_enabled": false, "token_rotation_enabled": false}
-}
-```
+## 연결 방식
+
+Slack 공식 Java SDK 1.54.0 + Java-WebSocket 1.6.0의 Socket Mode로 수신한다. 공개 서버·외부 터널·HTTP 콜백 주소가 필요 없다. 서버가 켜져 있을 때만 입력창을 열 수 있다. 별도의 HTTP 저장 API는 노출하지 않는다. ChatGPT의 Slack 연결과 프로그램 앱은 별개다.
+
+Socket Mode는 인증된 연결에서 받은 요청만 처리하고 서버에 지정된 워크스페이스와 학원 채널을 확인한다. 입력창은 서버에서 생성한 무작위 ID에 연결되며, 생성한 사용자·학원·채널·분류를 제출 시 다시 검사한다. 다른 사용자의 입력창 제출을 거부하고 동일 제출이 재전송되면 기존 기록을 반환한다.
+
+## Slack 앱 설정
+
+1. [앱 관리](https://api.slack.com/apps)에서 기존 앱을 연다. 직접 만든 앱 설정과 워크스페이스 전체 관리자 권한은 별개이며, 권한 변경 후 재설치에는 워크스페이스 정책에 따라 관리자 승인이 필요할 수 있다.
+2. Slash Commands → Create New Command에서 **한글 이름의 유효성을 먼저 확인**한다. 아래 manifest는 한글 등록이 가능한 경우 적용할 설정이다. 기존 앱의 App Manifest를 바꿀 때는 기존 설정과 비교하고 관련 항목만 반영한다.
+3. `commands` 봇 권한을 추가한다. 일반 글을 읽는 `groups:history`·`channels:history`는 새 방식에서 필요하지 않으므로 제거할 수 있다. 다른 용도로 쓰고 있는 앱 권한은 임의로 제거하지 않는다. 변경 후 워크스페이스에 다시 설치한다.
+4. Interactivity & Shortcuts를 활성화하고 Socket Mode를 켠다. Request URL은 필요 없다.
+5. Basic Information → App-Level Tokens → Generate Token and Scopes에서 `connections:write`만 가진 앱 토큰(`xapp-…`)을 생성한다. 기존 봇 토큰(`xoxb-…`)과 별개다. App Configuration Token은 사용하지 않는다.
+6. 앱은 지정 채널에 추가돼 있어야 한다. 두 학원이 같은 워크스페이스를 사용하되 각각 다른 채널을 지정한다. 현재 하나의 앱·봇으로 연결하는 단일 워크스페이스용 구현이며, 봇 토큰은 `a.token` 설정을 공통으로 사용한다.
 
 ## 로컬 설정
 
-`apps/management-api/private/slack.properties`를 만든다. `private/`는 Git 추적 대상이 아니다. API는 해당 폴더에서 실행해야 이 설정을 읽는다. 파일 권한은 해당 PC 사용자만 읽을 수 있도록 관리한다.
+`apps/management-api/private/slack.properties`는 Git에서 제외된다. API 폴더에서 서버를 실행한다. 토큰은 채팅·GitHub·화면 캡처에 넣지 않는다.
 
 ```properties
-miraenow.slack.a.token=여기에_봇_토큰
-miraenow.slack.a.channel=여기에_채널_ID
-# 다른 학원은 연결 준비가 됐을 때만 추가
-# miraenow.slack.b.token=다른_학원_봇_토큰
-# miraenow.slack.b.channel=다른_채널_ID
+miraenow.slack.a.token=봇_토큰_xoxb
+miraenow.slack.a.channel=학원A_채널ID
+miraenow.slack.team-id=워크스페이스ID
+miraenow.slack.app-token=앱_토큰_xapp
+miraenow.slack.commands-enabled=true
+# miraenow.slack.b.channel=학원B_채널ID
 ```
 
-두 학원은 같은 워크스페이스를 사용할 수 있다. 같은 봇을 양쪽 채널에 추가할 수도 있으나, 서버의 학원별 채널 ID는 달라야 한다. 더 엄격한 분리가 필요하면 학원별 앱·봇 토큰을 나눈다. 토큰을 분실·노출하면 Slack에서 폐기한 뒤 교체한다.
+앱 토큰과 한글 명령어 검증 전까지 `commands-enabled` 기본값은 false다. 설정 저장 후 서버를 재시작한다. 연결 상태는 ‘이번 주 소식’에 표시되며 실패하면 30초 간격으로 재연결한다. SDK가 소켓의 일상적인 재연결을 관리한다. 연결이 끊겨도 저장된 내역은 확인할 수 있다.
 
-설정 저장 후 백엔드를 재시작하고 ‘이번 주 소식’을 연다. 가상 게시글로 연결을 시험하고, 공개 PR에는 실제 내용·학생명·채널 주소를 올리지 않는다.
+## 저장·표시
 
-## 표시·운영 기준
+- 입력창은 한 시간 후 만료된다. 서버를 재시작하면 미제출 입력창은 명령어부터 다시 실행해야 한다.
+- 본문 1~2,000자, 분류는 실행한 명령으로 자동 결정한다. 사용자가 숨김 값으로 학원이나 분류를 바꿀 수 없다.
+- 제출한 내용과 작성자·채널·워크스페이스 ID는 `private/management/slack-command-news.json`에 로컬 보관한다. 현재 운영 중인 계정 선택은 실제 인증이 아니므로 공개 배포하지 않는다.
+- 원자적 파일 교체가 성공한 뒤 등록 완료를 반환한다. 저장 실패는 입력창에 표시하며 성공으로 처리하지 않는다. 동일 제출 ID는 서버 재시작 후에도 중복 저장하지 않는다.
+- 한국 시간 월~일의 해당 학원 소식만 화면에 표시한다. 주가 바뀌어도 이전 기록을 삭제하지 않는다. 별도의 조회·수정·삭제 UI와 보관기간 정책은 후속 범위다.
+- 일반 글은 저장하지 않으며, 이전 조회 방식의 메모리 캐시는 서버 재시작으로 사라진다. 기존 일반 글을 새 저장소로 가져오지 않는다.
+- SDK 로그에 요청 본문이나 비밀키가 섞이지 않도록 관련 로그를 끄고 화면에는 정제된 연결 상태만 표시한다. 글은 일반 텍스트로 렌더링한다. API 응답은 `Cache-Control: no-store`다.
+- 타인의 실제 Slack 자료를 PR·캡처에 넣지 않고, 가상 내용으로 확인한다. 관리자 승인·실제 앱 등록과 입력창 동작 검증 전에는 배포·연동 완료로 보고하지 않는다.
 
-- 한국 시간 월요일 00:00부터 현재까지, 최신 100개를 가져온다. 더 많은 글이 있으면 일부만 표시됨을 경고한다.
-- 최소 30초 캐시, 429 응답은 Retry-After를 따른다(최소 30초, 최대 1시간). 자동 반복 요청은 없고 탭 진입·새로고침 때 조회한다. 새 주가 되면 이전 주 캐시는 사용하지 않는다.
-- `[공지]`, `[보강]`, `[결석]`, `[신규 문의]`로 시작하는 글만 해당 분류로 표시한다. 나머지는 기타다. AI 요약·의미 추론은 하지 않는다.
-- 댓글 개수와 첨부 유무만 표시한다. 댓글 본문·첨부파일·수정 이력을 수집하지 않는다. 원문 보기에서 확인한다. Slack 사용자 ID·링크 등 서식은 일반 텍스트로 보일 수 있다.
-- 시스템 입장·퇴장 글은 제외한다. 최신 API 조회에서 수정·삭제 결과를 반영한다. 실패하면 이전 글을 현재 정보처럼 보여주지 않고 연결 오류를 표시한다.
-- 학원별 최근 응답 하나를 서버 메모리에 캐시하며 다음 조회 시 교체하고 서버 종료 시 사라진다. 디스크·로그에는 저장하지 않는다. 응답은 `Cache-Control: no-store`다. API 오류 원문과 토큰은 사용자에게 반환하지 않는다.
-- `auth.test` 결과의 워크스페이스 주소로 원문 링크를 만든다. 접속한 사용자는 Slack에서도 해당 채널 접근 권한이 있어야 한다.
-
-공식 근거: [메시지 조회와 봇의 채널 멤버십](https://docs.slack.dev/reference/methods/conversations.history/), [비공개 채널 권한](https://docs.slack.dev/reference/scopes/groups.history/), [요청 제한](https://docs.slack.dev/apis/web-api/rate-limits/).
+공식 문서: [Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode/), [Java SDK 연결](https://docs.slack.dev/tools/java-slack-sdk/guides/socket-mode/), [명령어 manifest](https://docs.slack.dev/reference/app-manifest/), [앱 승인](https://slack.com/help/articles/360024269514-Manage-app-requests-for-your-workspace).

@@ -1,122 +1,91 @@
 package kr.miraenow.management;
 
-import java.net.*;
-import java.net.http.*;
-import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
 import java.time.*;
 import java.time.temporal.TemporalAdjusters;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
-/** Outbound, read-only integration. Tokens and channel text never enter logs or disk caches. */
+/** Only authenticated Socket Mode command submissions enter this store. No channel-history API. */
 @Service
 public class SlackNewsService {
-    record Connection(String token,String channel) {
-        boolean empty(){return token.isBlank()&&channel.isBlank();}
-        boolean valid(){return token.startsWith("xoxb-")&&channel.matches("[CG][A-Z0-9]{7,}");}
-        @Override public String toString(){return "SlackConnection[redacted]";}
-    }
+    static final Map<String,String> COMMANDS=Map.of("/공지","공지","/보강","보강","/결석","결석","/신규","신규 문의");
     record Entry(String id,String category,String text,String postedAt,String url,int replyCount,boolean attachments) {}
-    record Feed(String state,String message,String weekStart,String weekEnd,String fetchedAt,
-                boolean truncated,List<Entry> entries) {}
-    record Reply(int status,String retryAfter,String body) {}
-    interface Gateway {Reply get(String method,Map<String,String> query,String token) throws Exception;}
-    private record Cached(Feed feed,Instant nextFetch) {}
-    private final Map<String,Connection> connections;
-    private final Map<String,Cached> cache=new HashMap<>();
+    record Feed(String state,String message,String weekStart,String weekEnd,String fetchedAt,boolean truncated,List<Entry> entries) {}
+    record Saved(String id,String academyId,String team,String channel,String actor,String category,String text,String postedAt) {}
+    record Draft(String id,String academyId,String team,String channel,String actor,String category,Instant expires) {}
     private final Clock clock;
-    private final Gateway gateway;
+    private final Path file;
+    private final String team;
+    private final Map<String,String> channels;
+    private final Map<String,Draft> drafts=new HashMap<>();
+    private final Map<String,String> triggers=new HashMap<>();
     private final JsonMapper json=JsonMapper.builder().build();
+    private List<Saved> saved=new ArrayList<>();
+    private volatile boolean connected;
+    private volatile String connectionMessage="명령어 연결 설정이 필요합니다. 일반 채널 글은 수집하지 않습니다.";
 
     @org.springframework.beans.factory.annotation.Autowired
-    public SlackNewsService(@Value("${miraenow.slack.a.token:}") String tokenA,
+    public SlackNewsService(@Value("${miraenow.data-dir:private/management}") String directory,
+            @Value("${miraenow.slack.team-id:}") String team,
             @Value("${miraenow.slack.a.channel:}") String channelA,
-            @Value("${miraenow.slack.b.token:}") String tokenB,
             @Value("${miraenow.slack.b.channel:}") String channelB){
-        this(Map.of("a",new Connection(tokenA.strip(),channelA.strip()),"b",new Connection(tokenB.strip(),channelB.strip())),
-                Clock.systemUTC(),httpGateway());
+        this(Path.of(directory,"slack-command-news.json"),Clock.systemUTC(),team.strip(),Map.of("a",channelA.strip(),"b",channelB.strip()));
     }
-    SlackNewsService(Map<String,Connection> connections,Clock clock,Gateway gateway){
-        this.connections=Map.copyOf(connections);this.clock=clock;this.gateway=gateway;
+    SlackNewsService(Path file,Clock clock,String team,Map<String,String> channels){
+        this.file=file;this.clock=clock;this.team=team;this.channels=Map.copyOf(channels);
+        if(file!=null&&Files.exists(file))try{saved=new ArrayList<>(Arrays.asList(json.readValue(Files.readAllBytes(file),Saved[].class)));}
+        catch(Exception ignored){throw new IllegalStateException("Slack 소식 기록을 읽지 못했습니다. 기존 파일을 보존하고 확인하세요.");}
     }
-    private static Gateway httpGateway(){
-        var client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).followRedirects(HttpClient.Redirect.NEVER).build();
-        return (method,query,token)->{
-            String parameters=query.entrySet().stream().map(e->e.getKey()+"="+URLEncoder.encode(e.getValue(),StandardCharsets.UTF_8)).collect(java.util.stream.Collectors.joining("&"));
-            var request=HttpRequest.newBuilder(URI.create("https://slack.com/api/"+method+"?"+parameters))
-                    .timeout(Duration.ofSeconds(8)).header("Authorization","Bearer "+token).GET().build();
-            var response=client.send(request,HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            return new Reply(response.statusCode(),response.headers().firstValue("Retry-After").orElse("60"),response.body());
-        };
+    void connection(boolean connected,String message){this.connected=connected;this.connectionMessage=message;}
+    synchronized Draft open(String team,String channel,String actor,String command,String trigger){
+        if(!this.team.matches("T[A-Z0-9]{7,}")||!this.team.equals(team)||actor==null||!actor.matches("[UW][A-Z0-9]{7,}")||!COMMANDS.containsKey(command)||trigger==null||trigger.isBlank())
+            throw new IllegalArgumentException("등록할 수 없는 요청입니다.");
+        var academy=channels.entrySet().stream().filter(e->!e.getValue().isBlank()&&e.getValue().equals(channel)).map(Map.Entry::getKey).toList();
+        if(academy.size()!=1)throw new IllegalArgumentException("이 채널은 명령어 등록 대상이 아닙니다. 지정된 학원 채널에서 실행하세요.");
+        drafts.values().removeIf(d->clock.instant().isAfter(d.expires()));triggers.values().removeIf(id->!drafts.containsKey(id));
+        if(triggers.containsKey(trigger)){
+            var previous=drafts.get(triggers.get(trigger));
+            if(!previous.actor().equals(actor)||!previous.channel().equals(channel)||!previous.category().equals(COMMANDS.get(command)))throw new IllegalArgumentException("등록할 수 없는 요청입니다.");
+            return previous;
+        }
+        if(drafts.size()>=1000)throw new IllegalArgumentException("열린 입력창이 너무 많습니다. 잠시 후 다시 시도하세요.");
+        var draft=new Draft(UUID.randomUUID().toString(),academy.getFirst(),team,channel,actor,COMMANDS.get(command),clock.instant().plusSeconds(3600));
+        drafts.put(draft.id(),draft);triggers.put(trigger,draft.id());return draft;
+    }
+    synchronized Saved submit(String id,String team,String actor,String text){
+        var existing=saved.stream().filter(s->s.id().equals(id)).findFirst();
+        if(existing.isPresent()){
+            if(!existing.get().team().equals(team)||!existing.get().actor().equals(actor))throw new IllegalArgumentException("등록할 수 없는 요청입니다.");
+            return existing.get();
+        }
+        var draft=drafts.get(id);
+        if(draft==null||clock.instant().isAfter(draft.expires())||!draft.team().equals(team)||!draft.actor().equals(actor))
+            throw new IllegalArgumentException("입력창이 만료됐습니다. 명령어를 다시 실행하세요.");
+        if(!this.team.equals(team)||!channels.getOrDefault(draft.academyId(),"").equals(draft.channel()))throw new IllegalArgumentException("채널 연결 설정을 확인하세요.");
+        if(text==null||text.isBlank()||text.length()>2000)throw new IllegalArgumentException("내용을 1~2,000자로 입력하세요.");
+        var entry=new Saved(id,draft.academyId(),team,draft.channel(),actor,draft.category(),text.strip(),clock.instant().toString());
+        var next=new ArrayList<>(saved);next.add(entry);persist(next);saved=next;return entry;
     }
     synchronized Feed read(String academy){
-        var now=clock.instant();
-        var monday=now.atZone(ZoneId.of("Asia/Seoul")).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
-        var end=monday.plusDays(7);
-        var connection=connections.getOrDefault(academy,new Connection("",""));
-        if(connection.empty())return feed("DISCONNECTED","아직 Slack 채널이 연결되지 않았습니다.",monday,end,"",false,List.of());
-        if(!connection.valid())return feed("ERROR","서버의 Slack 봇 토큰과 채널 ID 설정을 확인하세요.",monday,end,"",false,List.of());
-        if(connections.entrySet().stream().anyMatch(e->!e.getKey().equals(academy)&&!e.getValue().empty()&&e.getValue().channel().equals(connection.channel())))
-            return feed("ERROR","학원별로 서로 다른 Slack 채널을 지정하세요.",monday,end,"",false,List.of());
-        var previous=cache.get(academy);
-        if(previous!=null&&now.isBefore(previous.nextFetch())&&previous.feed().weekStart().equals(monday.toString()))return previous.feed();
-        try {
-            // auth.test supplies the canonical workspace URL without requesting users:read.
-            var auth=call("auth.test",Map.of(),connection.token());
-            var workspace=URI.create(auth.path("url").asString(""));
-            if(!"https".equals(workspace.getScheme())||workspace.getHost()==null||!workspace.getHost().endsWith(".slack.com")||workspace.getUserInfo()!=null)
-                throw new SlackFailure("Slack 워크스페이스 주소를 확인하지 못했습니다.",30);
-            String oldest=Long.toString(monday.atStartOfDay(ZoneId.of("Asia/Seoul")).toEpochSecond());
-            var history=call("conversations.history",Map.of("channel",connection.channel(),"oldest",oldest,"latest",Long.toString(now.getEpochSecond()),"inclusive","true","limit","100"),connection.token());
-            var entries=new ArrayList<Entry>();
-            for(var message:history.path("messages")){
-                String subtype=message.path("subtype").asString("");
-                if(!message.path("type").asString("").equals("message")||(!subtype.isEmpty()&&!Set.of("bot_message","file_share","thread_broadcast").contains(subtype)))continue;
-                String ts=message.path("ts").asString("");
-                if(!ts.matches("[0-9]{1,12}\\.[0-9]{6}"))continue;
-                var posted=Instant.ofEpochSecond(Long.parseLong(ts.substring(0,ts.indexOf('.'))),Long.parseLong(ts.substring(ts.indexOf('.')+1))*1000);
-                if(posted.isBefore(monday.atStartOfDay(ZoneId.of("Asia/Seoul")).toInstant())||posted.isAfter(now))continue;
-                boolean files=message.path("files").isArray()&&!message.path("files").isEmpty();
-                String text=message.path("text").asString("").replace("&lt;","<").replace("&gt;",">").replace("&amp;","&");
-                if(text.isBlank()&&!files)continue;
-                entries.add(new Entry(ts,category(text),text.isBlank()?"첨부파일이 있는 게시글입니다.":text,posted.toString(),
-                        "https://"+workspace.getHost()+"/archives/"+connection.channel()+"/p"+ts.replace(".",""),message.path("reply_count").asInt(0),files));
-            }
-            entries.sort(Comparator.comparing(Entry::id).reversed());
-            boolean more=history.path("has_more").asBoolean(false)||!history.path("response_metadata").path("next_cursor").asString("").isBlank();
-            var result=feed("CONNECTED","이번 주 채널 게시글입니다. 분류는 글 첫머리의 [공지]·[보강]·[결석]·[신규 문의] 표기를 기준으로 합니다.",monday,end,now.toString(),more,List.copyOf(entries));
-            cache.put(academy,new Cached(result,now.plusSeconds(30)));return result;
-        } catch(Exception error){
-            if(error instanceof InterruptedException)Thread.currentThread().interrupt();
-            String message=error instanceof SlackFailure failure?failure.getMessage():"Slack에 연결하지 못했습니다. 잠시 후 다시 시도하세요.";
-            long delay=error instanceof SlackFailure failure?failure.delay:30;
-            var result=feed("ERROR",message,monday,end,"",false,List.of());
-            cache.put(academy,new Cached(result,now.plusSeconds(delay)));return result;
-        }
+        var start=clock.instant().atZone(ZoneId.of("Asia/Seoul")).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        var startInstant=start.atStartOfDay(ZoneId.of("Asia/Seoul")).toInstant();
+        var endInstant=start.plusDays(7).atStartOfDay(ZoneId.of("Asia/Seoul")).toInstant();
+        var entries=saved.reversed().stream().filter(e->e.academyId().equals(academy)&&!Instant.parse(e.postedAt()).isBefore(startInstant)&&Instant.parse(e.postedAt()).isBefore(endInstant)&&!Instant.parse(e.postedAt()).isAfter(clock.instant()))
+                .map(e->new Entry(e.id(),e.category(),e.text(),e.postedAt(),"",0,false)).toList();
+        boolean configured=!channels.getOrDefault(academy,"").isBlank();
+        String state=!configured?"DISCONNECTED":connected?"CONNECTED":"SETUP";
+        String message=!configured?"이 학원은 Slack 명령어가 연결되지 않았습니다.":connected?"명령어로 등록한 소식만 표시합니다. 일반 채널 글은 수집하지 않습니다.":connectionMessage;
+        return new Feed(state,message,start.toString(),start.plusDays(6).toString(),clock.instant().toString(),false,entries);
     }
-    private JsonNode call(String method,Map<String,String> query,String token) throws Exception {
-        var response=gateway.get(method,query,token);
-        if(response.status()==429){long delay=60;try{delay=Math.max(30,Math.min(3600,Long.parseLong(response.retryAfter())));}catch(NumberFormatException ignored){}
-            throw new SlackFailure("Slack 요청 한도에 도달했습니다. 잠시 후 새로고침해 주세요.",delay);}
-        if(response.status()!=200)throw new SlackFailure("Slack 서버에 연결하지 못했습니다. 잠시 후 다시 시도하세요.",30);
-        var body=json.readTree(response.body());
-        if(!body.path("ok").asBoolean(false)){
-            String message=switch(body.path("error").asString("")){
-                case "invalid_auth","token_revoked","account_inactive","not_authed"->"Slack 봇 토큰이 유효하지 않습니다. 서버 설정을 확인하세요.";
-                case "channel_not_found","not_in_channel"->"채널 ID를 확인하고 해당 채널에 Slack 앱을 초대하세요.";
-                case "missing_scope"->"Slack 앱의 채널 읽기 권한을 확인한 뒤 다시 설치하세요.";
-                default->"Slack에서 게시글을 가져오지 못했습니다. 앱 설정을 확인하세요.";
-            };throw new SlackFailure(message,30);
-        }return body;
+    private void persist(List<Saved> next){
+        if(file==null)return;
+        Path temporary=null;
+        try{Files.createDirectories(file.toAbsolutePath().getParent());temporary=Files.createTempFile(file.toAbsolutePath().getParent(),"slack-news-",".tmp");Files.write(temporary,json.writeValueAsBytes(next));
+            try{Files.move(temporary,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}catch(AtomicMoveNotSupportedException ignored){Files.move(temporary,file,StandardCopyOption.REPLACE_EXISTING);}}
+        catch(Exception ignored){throw new IllegalStateException("소식 저장에 실패했습니다. 잠시 후 다시 등록하세요.");}
+        finally{if(temporary!=null)try{Files.deleteIfExists(temporary);}catch(Exception ignored){}}
     }
-    static String category(String text){
-        String stripped=text.stripLeading();
-        for(String category:List.of("공지","보강","결석","신규 문의"))if(stripped.startsWith("["+category+"]"))return category;
-        return "기타";
-    }
-    private Feed feed(String state,String message,LocalDate start,LocalDate end,String fetched,boolean more,List<Entry> entries){return new Feed(state,message,start.toString(),end.minusDays(1).toString(),fetched,more,entries);}
-    private static class SlackFailure extends Exception {final long delay;SlackFailure(String message,long delay){super(message);this.delay=delay;}}
 }

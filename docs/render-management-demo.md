@@ -72,3 +72,13 @@ Render Free는 15분 동안 요청이 없으면 절전될 수 있고 다시 열 
 ## 배포 전 검증 기록(2026-11-27)
 
 실제 Docker 다단계 빌드를 완료했다. Supabase CA를 런타임 파일로 연결하고 가상 시험 namespace의 512MB/1CPU 컨테이너를 실행했다. 상태 확인 200, 인증 설정 supabase, 비로그인 API 401, 묶인 React 첫 화면 200과 robots 차단을 확인했다. 초기 상태 메모리는 약 194MiB이며 무부하 측정으로 실제 다중 사용자 부하 결과는 아니다. JAR에 정적 화면·서버 권한·마이그레이션이 있고 private 설정/키가 없는 것도 검사했다. 실제 Render 서버 생성·외부 HTTPS 로그인·휴대폰 검증은 다음 확인 대상이다.
+
+## 최초 Render 생성(2026-11-27)
+
+계정 소유자의 승인 후 Supabase 연결 설정과 CA 인증서를 Render에 등록하고 `miraenow-management-demo` Web Service를 생성했다. Free(512MB/0.1CPU), Singapore, Docker, `feat/render-demo-deployment`, Auto-Deploy Off, `/api/health`를 사용한다. 주소는 https://miraenow-management-demo.onrender.com 이다. 최초 배포의 실행·로그인 검증 결과는 아래에 이어 기록한다.
+
+같은 가상 namespace를 사용하던 로컬 8081 서버는 배포 시작 전에 종료했다. 기존 PC 자료를 쓰는 8080/5173과 로컬 Slack 수신기는 유지한다. 5174는 종료한 8081에 연결된 로그인 검증 화면이므로 이후 시연에는 Render 주소를 사용한다.
+
+### 외부 실행 확인
+
+최초 배포가 Live로 완료됐다. 외부 HTTPS에서 `/api/health`는 status=ok, `/api/auth/config`는 supabase 모드, 비로그인 `/api/academies`는 401, `/`은 200과 noindex 메타를 반환했다. Render 로그의 Java 시작은 약 62초였다. 이는 최초 시작 측정이며 무료 절전 후 시작 지연도 있을 수 있다. 실제 주소의 사용자 로그인·휴대폰 확인과 재배포 후 가상 변경 유지 확인은 이어서 검증한다. Slack 수신은 기존 로컬 연결만 유지하며 Render에서는 아직 켜지 않았다.

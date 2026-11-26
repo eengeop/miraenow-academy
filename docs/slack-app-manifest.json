@@ -1,0 +1,6 @@
+{
+  "display_information": {"name": "MiraeNow Weekly News"},
+  "features": {"bot_user": {"display_name": "MiraeNow News", "always_online": false}},
+  "oauth_config": {"scopes": {"bot": ["groups:history"]}},
+  "settings": {"org_deploy_enabled": false, "socket_mode_enabled": false, "token_rotation_enabled": false}
+}

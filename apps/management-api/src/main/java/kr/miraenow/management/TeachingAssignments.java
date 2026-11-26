@@ -39,7 +39,7 @@ final class TeachingAssignments {
         if (subject.equals("수학")) return grade.startsWith("초") || grade.equals("중1") ? "민성T" : "도형T";
         if (subject.equals("국어")) {
             if (List.of("초5", "초6", "중1", "중2", "중3").contains(grade)) return "선아T";
-            if (List.of("초3", "초4", "고1", "고2", "고3").contains(grade)) return "원장님";
+            if (List.of("초1", "초2", "초3", "초4", "고1", "고2", "고3").contains(grade)) return "원장님";
         }
         return "담당 미정";
     }

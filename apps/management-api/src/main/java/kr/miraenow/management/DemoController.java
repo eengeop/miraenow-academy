@@ -52,13 +52,17 @@ public class DemoController {
     }
     record ScheduleBatch(@NotEmpty @Size(max=7) List<@NotNull @Valid ScheduleInput> lessons) {}
     private final List<Account> accounts=List.of(new Account("owner","가상 원장","OWNER",null),
-        new Account("manager-a","A학원 가상 실장","MANAGER","a"),new Account("teacher-b","B학원 가상 선생님","TEACHER","b"));
+        new Account("manager-a","A학원 가상 실장","MANAGER","a"),new Account("teacher-b","B학원 가상 선생님","TEACHER","b"),
+        new Account("teacher-minseong-a","민성T · 가상 A학원","TEACHER","a"),
+        new Account("teacher-dohyeong-a","도형T · 가상 A학원","TEACHER","a"),
+        new Account("teacher-seona-a","선아T · 가상 A학원","TEACHER","a"));
     private final List<Academy> academies=List.of(new Academy("a","가상 A학원"),new Academy("b","가상 B학원"));
     private final TuitionCatalog tuitionCatalog=new TuitionCatalog();
     private final List<Student> students=new CopyOnWriteArrayList<>();
     private volatile List<Lesson> lessons=new CopyOnWriteArrayList<>();
     private final WorkspaceLibrary library;
     private final MessageLog messageLog;
+    private final TeacherRosterStore teacherRosters;
     record TagsInput(@NotNull @Size(max=20) List<@NotBlank @Size(max=30) String> tags) {}
     private final Clock clock;
     private final TimetableStore timetableStore;
@@ -71,6 +75,7 @@ public class DemoController {
         this.timetableStore=new TimetableStore(storage);
         this.library=new WorkspaceLibrary(storage==null?null:storage.resolveSibling("library.json"));
         this.messageLog=new MessageLog(storage==null?null:storage.resolveSibling("messages.json"));
+        this.teacherRosters=new TeacherRosterStore(storage==null?null:storage.resolveSibling("teacher-rosters.json"));
         for(int i=1;i<=6;i++) {
             students.add(new Student("a-"+i,"a","가상학생 "+i,"가상고","고1",List.of(new Course("국어",360000))));
             lessons.add(new Lesson("lesson-a-"+i,"a-"+i,"국어",2,i==6?"15:00":"14:30",i==6?"18:30":"18:00"));
@@ -213,6 +218,36 @@ public class DemoController {
         if(tags.stream().anyMatch(String::isBlank))fail(HttpStatus.BAD_REQUEST,"태그 내용을 입력하세요.");
         return library.tags(academyId,tags);
     }
+    private String teacherAssignmentName(String id){return switch(id){case "owner"->"원장님";case "teacher-minseong-a"->"민성T";case "teacher-dohyeong-a"->"도형T";case "teacher-seona-a"->"선아T";default->"";};}
+    private List<String> automaticSubjects(String id,Student student){String teacher=teacherAssignmentName(id);if(teacher.isBlank())return List.of();return student.courses().stream().filter(course->teacher.equals(TeachingAssignments.primary(student.academyId(),student.grade(),course.subject()))).map(Course::subject).toList();}
+    private boolean inMyRoster(String id,Student student){String mode=teacherRosters.mode(student.academyId(),id,student.id());return student.status().equals("ACTIVE")&&!mode.equals("EXCLUDE")&&(mode.equals("INCLUDE")||!automaticSubjects(id,student).isEmpty());}
+    private Map<String,Object> myRosterEntry(Account teacher,Student student){
+        var notes=teacherRosters.notes(student.academyId(),teacher.id(),student.id());
+        return Map.of("student",view(student,teacher),"automaticSubjects",automaticSubjects(teacher.id(),student),"mode",teacherRosters.mode(student.academyId(),teacher.id(),student.id()),"included",inMyRoster(teacher.id(),student),"noteCount",notes.size(),"lastNoteAt",notes.isEmpty()?"":notes.getFirst().createdAt(),"pendingCount",notes.stream().filter(note->note.followUp()&&!note.done()).count());
+    }
+    @GetMapping("/academies/{academyId}/my-students")
+    synchronized Map<String,Object> myStudents(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
+        var teacher=authorize(id,academyId);progressStudents();
+        return Map.of("teacherName",teacher.name(),"automaticTeacher",teacherAssignmentName(id),"automaticEnabled",academyId.equals("a")&&!teacherAssignmentName(id).isBlank(),"entries",students.stream().filter(student->student.academyId().equals(academyId)).map(student->myRosterEntry(teacher,student)).toList());
+    }
+    record RosterChoice(@NotNull @Pattern(regexp="AUTO|INCLUDE|EXCLUDE") String mode) {}
+    @PutMapping("/academies/{academyId}/my-students/{studentId}/membership")
+    synchronized Map<String,Object> chooseMyStudent(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String studentId,@Valid @RequestBody RosterChoice input){
+        var teacher=authorize(id,academyId);progressStudents();var student=findStudent(academyId,studentId);
+        if(!student.status().equals("ACTIVE"))fail(HttpStatus.BAD_REQUEST,"재원생만 내 학생 명단에 추가하거나 제외할 수 있습니다.");
+        teacherRosters.choose(academyId,id,studentId,input.mode());return myRosterEntry(teacher,student);
+    }
+    @GetMapping("/academies/{academyId}/my-students/{studentId}/notes")
+    List<TeacherRosterStore.Note> myStudentNotes(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String studentId){authorize(id,academyId);findStudent(academyId,studentId);return teacherRosters.notes(academyId,id,studentId);}
+    record StudentNote(@NotNull @Pattern(regexp="진도|특이사항|상담|기타") String category,@NotBlank @Size(max=2000) String content,boolean followUp) {}
+    @PostMapping("/academies/{academyId}/my-students/{studentId}/notes") @ResponseStatus(HttpStatus.CREATED)
+    synchronized TeacherRosterStore.Note addMyStudentNote(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String studentId,@Valid @RequestBody StudentNote input){
+        authorize(id,academyId);progressStudents();var student=findStudent(academyId,studentId);if(!inMyRoster(id,student))fail(HttpStatus.BAD_REQUEST,"내 학생 명단의 재원생에게만 새 기록을 추가할 수 있습니다.");
+        return teacherRosters.add(academyId,id,studentId,input.category(),input.content(),input.followUp(),TimetableStore.seoul(clock).toOffsetDateTime().toString());
+    }
+    record FollowUpInput(boolean done) {}
+    @PutMapping("/academies/{academyId}/my-students/{studentId}/notes/{noteId}/follow-up")
+    synchronized TeacherRosterStore.Note resolveMyStudentNote(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String studentId,@PathVariable String noteId,@Valid @RequestBody FollowUpInput input){authorize(id,academyId);findStudent(academyId,studentId);return teacherRosters.followUp(academyId,id,studentId,noteId,input.done(),TimetableStore.seoul(clock).toOffsetDateTime().toString());}
     record MessageRecipient(@NotBlank String studentId,@NotNull @Pattern(regexp="학생|부|모|학부모") String target) {}
     record TestMessage(@NotBlank @Size(max=2000) String text,@NotEmpty @Size(max=450) List<@NotNull @Valid MessageRecipient> recipients,@Min(0) @Max(3) int attachmentCount,@Size(max=40) String scheduledAt) {}
     @GetMapping("/academies/{academyId}/messages")

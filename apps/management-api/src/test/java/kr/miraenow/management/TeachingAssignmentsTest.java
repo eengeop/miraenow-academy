@@ -14,7 +14,7 @@ class TeachingAssignmentsTest {
         for(String grade:List.of("중2","중3","고1","고3"))assertEquals("도형T",TeachingAssignments.primary("a",grade,"수학"));
         for(String grade:List.of("초3","초4","고1","고3"))assertEquals("원장님",TeachingAssignments.primary("a",grade,"국어"));
         for(String grade:List.of("초5","초6","중1","중3"))assertEquals("선아T",TeachingAssignments.primary("a",grade,"국어"));
-        assertEquals("담당 미정",TeachingAssignments.primary("a","초2","국어"));
+        assertEquals("원장님",TeachingAssignments.primary("a","초2","국어"));
         assertEquals("담당 미정",TeachingAssignments.primary("a","고1","영어"));
         assertEquals("담당 미정",TeachingAssignments.primary("b","초5","수학"));
         assertEquals(403,assertThrows(ResponseStatusException.class,()->api().timetableConfig("teacher-b","a")).getStatusCode().value());

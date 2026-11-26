@@ -25,7 +25,7 @@ export function TuitionPanel({rates,loading,academyName,onSave}:{rates:TuitionRa
       </tbody></table></div>:<p className="empty">등록된 원비가 없습니다.</p>}
     </section>)}
     {editing!==undefined&&<div className="overlay"><form className="dialog" role="dialog" aria-modal="true" aria-label={editing?'원비 수정':'원비 추가'} onSubmit={save}>
-      <h2>{editing?'원비 수정':'원비 추가'}</h2><p>선택한 학원에만 적용됩니다. 변경 내용은 서버를 재시작하면 초기화됩니다.</p>
+      <h2>{editing?'원비 수정':'원비 추가'}</h2><p>선택한 학원에만 적용됩니다. 변경 내용은 저장되며 기존 학생의 원비는 유지됩니다.</p>
       <label>과목<select value={subject} onChange={e=>setSubject(e.target.value)}>{tuitionSubjects.map(s=><option key={s}>{s}</option>)}</select></label>
       <fieldset className="grade-checks"><legend>적용 학년 · 복수 선택</legend>{schoolGrades.map(g=><label className="check" key={g}><input type="checkbox" checked={grades.includes(g)} onChange={e=>setGrades(all=>e.target.checked?[...all,g]:all.filter(x=>x!==g))}/>{g}</label>)}</fieldset>
       <label>수업 구분<input name="course" required maxLength={30} defaultValue={editing?.course??'정규'}/></label>

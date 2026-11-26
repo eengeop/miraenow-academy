@@ -22,7 +22,15 @@ final class TuitionCatalog {
         @NotEmpty @Size(max=12) List<@NotNull @Pattern(regexp="초[1-6]|중[1-3]|고[1-3]") String> grades,
         @Min(1) @Max(7) Integer weeklyLessons) {}
     private final Map<String,List<Rate>> byAcademy=new HashMap<>();
-    TuitionCatalog(){byAcademy.put("a",new ArrayList<>(RATES));byAcademy.put("b",new ArrayList<>());}
+    record State(Map<String,List<Rate>> academies) {}
+    private final StateDocument document;
+    private final tools.jackson.databind.json.JsonMapper json=tools.jackson.databind.json.JsonMapper.builder().build();
+    TuitionCatalog(){this(StateDocument.local(null));}
+    TuitionCatalog(StateDocument document){
+        this.document=document;byte[] value=document.read();
+        if(value==null){byAcademy.put("a",new ArrayList<>(RATES));byAcademy.put("b",new ArrayList<>());}
+        else try{byAcademy.putAll(json.readValue(value,State.class).academies());}catch(Exception ignored){throw new IllegalStateException("원비표를 읽지 못했습니다. 저장 자료를 보존하고 확인하세요.");}
+    }
     synchronized List<Rate> forAcademy(String academyId){return List.copyOf(byAcademy.getOrDefault(academyId,List.of()));}
     synchronized Rate save(String academyId,String id,RateInput input){
         List<Rate> rates=byAcademy.get(academyId);
@@ -33,7 +41,10 @@ final class TuitionCatalog {
             &&Objects.equals(r.weeklyLessons(),input.weeklyLessons())&&r.grades().stream().anyMatch(grades::contains)))
             throw new ResponseStatusException(HttpStatus.CONFLICT,"같은 과목·학년·수업 구분·횟수의 원비가 이미 있습니다.");
         Rate rate=new Rate(id==null?UUID.randomUUID().toString():id,input.subject(),input.level().strip(),input.course().strip(),input.amount(),input.basis(),input.note().strip(),grades,input.weeklyLessons());
-        if(id==null)rates.add(rate);else rates.set(java.util.stream.IntStream.range(0,rates.size()).filter(i->rates.get(i).id().equals(id)).findFirst().orElseThrow(),rate);
+        var updated=new ArrayList<>(rates);
+        if(id==null)updated.add(rate);else updated.set(java.util.stream.IntStream.range(0,rates.size()).filter(i->rates.get(i).id().equals(id)).findFirst().orElseThrow(),rate);
+        var next=new HashMap<>(byAcademy);next.put(academyId,List.copyOf(updated));
+        document.write(json.writeValueAsBytes(new State(next)));byAcademy.clear();byAcademy.putAll(next);
         return rate;
     }
     // Seed identity must survive JVM restarts; amount/note edits do not change identity.

@@ -10,10 +10,11 @@ final class TeacherRosterStore {
  record Override(String academyId,String teacherId,String studentId,String mode) {}
  record Note(String id,String academyId,String teacherId,String studentId,String category,String content,String createdAt,boolean followUp,boolean done,String resolvedAt) {}
  record State(List<Override> overrides,List<Note> notes) {}
- private final Path file;
+ private final StateDocument document;
  private final JsonMapper json=JsonMapper.builder().build();
  private State state=new State(List.of(),List.of());
- TeacherRosterStore(Path file){this.file=file;if(file!=null&&Files.exists(file))try{state=json.readValue(Files.readAllBytes(file),State.class);state=new State(List.copyOf(state.overrides()),List.copyOf(state.notes()));}catch(Exception error){throw new IllegalStateException("선생님 학생 관리 기록을 읽지 못했습니다. 저장 파일을 보존하고 확인하세요.",error);}}
+ TeacherRosterStore(Path file){this(StateDocument.local(file),true);}
+ TeacherRosterStore(StateDocument document,boolean backed){this.document=document;byte[] value=document.read();if(value!=null)try{state=json.readValue(value,State.class);state=new State(List.copyOf(state.overrides()),List.copyOf(state.notes()));}catch(Exception error){throw new IllegalStateException("선생님 학생 관리 기록을 읽지 못했습니다. 저장 자료를 보존하고 확인하세요.");}}
  private boolean matches(Override value,String academy,String teacher,String student){return value.academyId().equals(academy)&&value.teacherId().equals(teacher)&&value.studentId().equals(student);}
  synchronized String mode(String academy,String teacher,String student){return state.overrides().stream().filter(value->matches(value,academy,teacher,student)).map(Override::mode).findFirst().orElse("AUTO");}
  synchronized void choose(String academy,String teacher,String student,String mode){
@@ -31,7 +32,7 @@ final class TeacherRosterStore {
   save(new State(state.overrides(),state.notes().stream().map(note->note.id().equals(noteId)?updated:note).toList()));return updated;
  }
  private void save(State next){
-  if(file!=null){Path temporary=null;try{Files.createDirectories(file.toAbsolutePath().getParent());temporary=Files.createTempFile(file.toAbsolutePath().getParent(),"teacher-roster-",".tmp");Files.write(temporary,json.writeValueAsBytes(next));try{Files.move(temporary,file,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}catch(AtomicMoveNotSupportedException error){Files.move(temporary,file,StandardCopyOption.REPLACE_EXISTING);}}catch(Exception error){throw new IllegalStateException("내 학생 관리 기록을 저장하지 못했습니다.",error);}finally{if(temporary!=null)try{Files.deleteIfExists(temporary);}catch(Exception ignored){}}}
+  document.write(json.writeValueAsBytes(next));
   state=next;
  }
 }

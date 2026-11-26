@@ -246,6 +246,10 @@ public class DemoController {
         return teacherRosters.add(academyId,id,studentId,input.category(),input.content(),input.followUp(),TimetableStore.seoul(clock).toOffsetDateTime().toString());
     }
     record FollowUpInput(boolean done) {}
+    @DeleteMapping("/academies/{academyId}/my-students/{studentId}/notes/{noteId}") @ResponseStatus(HttpStatus.NO_CONTENT)
+    synchronized void removeMyStudentNote(@StaffAccount String id,@PathVariable String academyId,@PathVariable String studentId,@PathVariable String noteId){
+        authorize(id,academyId);findStudent(academyId,studentId);teacherRosters.remove(academyId,id,studentId,noteId);
+    }
     @PutMapping("/academies/{academyId}/my-students/{studentId}/notes/{noteId}/follow-up")
     synchronized TeacherRosterStore.Note resolveMyStudentNote(@StaffAccount String id,@PathVariable String academyId,@PathVariable String studentId,@PathVariable String noteId,@Valid @RequestBody FollowUpInput input){authorize(id,academyId);findStudent(academyId,studentId);return teacherRosters.followUp(academyId,id,studentId,noteId,input.done(),TimetableStore.seoul(clock).toOffsetDateTime().toString());}
     record MessageRecipient(@NotBlank String studentId,@NotNull @Pattern(regexp="학생|부|모|학부모") String target) {}

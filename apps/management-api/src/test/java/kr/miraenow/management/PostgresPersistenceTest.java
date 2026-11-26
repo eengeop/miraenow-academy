@@ -58,6 +58,15 @@ class PostgresPersistenceTest {
         assertThrows(ResponseStatusException.class,second::check);
         var loaded=storage(namespace).document("messages");assertEquals("{\"value\": 1}",new String(loaded.read(),StandardCharsets.UTF_8));
     }
+    @Test void noteDeletionIsPersistedInPostgresAndOtherNotesRemain(){
+        String namespace=namespace();var originalStorage=storage(namespace);var api=new DemoController(clock,originalStorage,true);
+        var note=api.addMyStudentNote("owner","a","a-1",new DemoController.StudentNote("진도","가상 DB 삭제 시험",true));
+        var kept=api.addMyStudentNote("owner","a","a-1",new DemoController.StudentNote("기타","가상 DB 유지 시험",false));
+        api.removeMyStudentNote("owner","a","a-1",note.id());originalStorage.close();
+        try(var restartedStorage=storage(namespace)){
+            var restarted=new DemoController(clock,restartedStorage,true);assertEquals(List.of(kept),restarted.myStudentNotes("owner","a","a-1"));
+        }
+    }
     @Test void unchangedReadsDoNotRewriteDatabaseAndNamespacesAreSeparate()throws Exception{
         String namespace=namespace();var storage=storage(namespace);var document=storage.document("messages");document.read();
         document.write("{\"a\":1,\"b\":2}".getBytes(StandardCharsets.UTF_8));document.write("{\"b\":2,\"a\":1}".getBytes(StandardCharsets.UTF_8));

@@ -59,6 +59,43 @@ class TeacherRosterTest {
   var b=(List<Map<String,Object>>)api.myStudents("teacher-b","b").get("entries");assertTrue(b.stream().noneMatch(value->(boolean)value.get("included")));api.chooseMyStudent("teacher-b","b","b-1",new DemoController.RosterChoice("INCLUDE"));
   assertTrue((boolean)((List<Map<String,Object>>)api.myStudents("teacher-b","b").get("entries")).getFirst().get("included"));
  }
+ @Test void deletingOneOwnNoteUpdatesCountsAndSurvivesRestartWithoutChangingOthers(){
+  var time=clock();var file=directory.resolve("timetable.json");var api=new DemoController(time,file);
+  api.chooseMyStudent(MIN,"a","a-1",new DemoController.RosterChoice("INCLUDE"));
+  var removed=api.addMyStudentNote(MIN,"a","a-1",new DemoController.StudentNote("진도","가상 삭제 대상",true));
+  var kept=api.addMyStudentNote(MIN,"a","a-1",new DemoController.StudentNote("기타","가상 유지 대상",false));
+  var other=api.addMyStudentNote("owner","a","a-1",new DemoController.StudentNote("상담","다른 작성자의 가상 기록",true));
+  var students=api.students("owner","a");var lessons=api.lessons("owner","a");
+  api.removeMyStudentNote(MIN,"a","a-1",removed.id());
+  assertEquals(List.of(kept),api.myStudentNotes(MIN,"a","a-1"));assertEquals(List.of(other),api.myStudentNotes("owner","a","a-1"));
+  assertEquals(1,entry(api,MIN,"a-1").get("noteCount"));assertEquals(0L,entry(api,MIN,"a-1").get("pendingCount"));assertEquals(kept.createdAt(),entry(api,MIN,"a-1").get("lastNoteAt"));
+  var restarted=new DemoController(time,file);assertEquals(List.of(kept),restarted.myStudentNotes(MIN,"a","a-1"));assertTrue(included(restarted,MIN,"a-1"));
+  assertEquals(students,restarted.students("owner","a"));assertEquals(lessons,restarted.lessons("owner","a"));
+ }
+ @Test void evenOwnerCannotDeleteAnotherAuthorsNoteAndWrongScopeDoesNotModifyIt(){
+  var api=new DemoController(clock());var note=api.addMyStudentNote("owner","a","a-1",new DemoController.StudentNote("진도","가상 개인 기록",true));
+  for(String teacher:List.of(MIN,SEO))assertEquals(404,assertThrows(ResponseStatusException.class,()->api.removeMyStudentNote(teacher,"a","a-1",note.id())).getStatusCode().value());
+  api.chooseMyStudent(MIN,"a","a-1",new DemoController.RosterChoice("INCLUDE"));var teacherNote=api.addMyStudentNote(MIN,"a","a-1",new DemoController.StudentNote("진도","가상 교사 기록",false));
+  assertEquals(404,assertThrows(ResponseStatusException.class,()->api.removeMyStudentNote("owner","a","a-1",teacherNote.id())).getStatusCode().value());
+  assertEquals(404,assertThrows(ResponseStatusException.class,()->api.removeMyStudentNote("owner","a","a-2",note.id())).getStatusCode().value());
+  assertEquals(403,assertThrows(ResponseStatusException.class,()->api.removeMyStudentNote("teacher-b","a","a-1",note.id())).getStatusCode().value());
+  assertEquals(List.of(note),api.myStudentNotes("owner","a","a-1"));assertEquals(List.of(teacherNote),api.myStudentNotes(MIN,"a","a-1"));
+  api.removeMyStudentNote("owner","a","a-1",note.id());assertEquals(404,assertThrows(ResponseStatusException.class,()->api.removeMyStudentNote("owner","a","a-1",note.id())).getStatusCode().value());
+ }
+ @Test void archivedOwnNotesCanBeRemovedAfterExclusionAndWithdrawal(){
+  var time=clock();var file=directory.resolve("timetable.json");var api=new DemoController(time,file);
+  var first=api.addMyStudentNote("owner","a","a-1",new DemoController.StudentNote("진도","가상 제외 후 삭제",true));
+  var second=api.addMyStudentNote("owner","a","a-1",new DemoController.StudentNote("기타","가상 퇴원 후 삭제",true));
+  api.chooseMyStudent("owner","a","a-1",new DemoController.RosterChoice("EXCLUDE"));api.removeMyStudentNote("owner","a","a-1",first.id());
+  api.withdrawStudent("owner","a","a-1");api.removeMyStudentNote("owner","a","a-1",second.id());
+  var restarted=new DemoController(time,file);assertTrue(restarted.myStudentNotes("owner","a","a-1").isEmpty());assertEquals(0,entry(restarted,"owner","a-1").get("noteCount"));assertEquals("",entry(restarted,"owner","a-1").get("lastNoteAt"));
+ }
+ @Test void failedStorageDoesNotRemoveNoteFromMemory(){
+  var fail=new java.util.concurrent.atomic.AtomicBoolean();
+  var store=new TeacherRosterStore(new StateDocument(){public byte[] read(){return null;}public void write(byte[] value){if(fail.get())throw new IllegalStateException("가상 저장 실패");}},true);
+  var note=store.add("a",MIN,"a-1","진도","가상 저장 검증",false,"2026-11-27T10:00:00+09:00");fail.set(true);
+  assertThrows(IllegalStateException.class,()->store.remove("a",MIN,"a-1",note.id()));assertEquals(List.of(note),store.notes("a",MIN,"a-1"));
+ }
  @Test void academyIsolationInputValidationAndCorruptStorageAreEnforced()throws Exception{
   var api=new DemoController(clock());
   assertEquals(403,assertThrows(ResponseStatusException.class,()->api.myStudents(MIN,"b")).getStatusCode().value());

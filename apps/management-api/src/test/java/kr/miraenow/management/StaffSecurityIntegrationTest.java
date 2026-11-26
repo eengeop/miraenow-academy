@@ -92,9 +92,14 @@ class StaffSecurityIntegrationTest {
         mvc.perform(get("/api/auth/me").header("Authorization",credential)).andExpect(status().isForbidden());
     }
     @Test void teacherNotesRemainPrivateAcrossAuthenticatedAccounts()throws Exception{
-        mvc.perform(post("/api/academies/a/my-students/a-1/notes").header("Authorization",token(TEACHER)).contentType("application/json").content("{\"category\":\"진도\",\"content\":\"가상 교사 메모\",\"followUp\":true}")).andExpect(status().isCreated());
+        var created=mvc.perform(post("/api/academies/a/my-students/a-1/notes").header("Authorization",token(TEACHER)).contentType("application/json").content("{\"category\":\"진도\",\"content\":\"가상 교사 메모\",\"followUp\":true}")).andExpect(status().isCreated()).andReturn();
+        String noteId=tools.jackson.databind.json.JsonMapper.builder().build().readTree(created.getResponse().getContentAsString()).get("id").asText();
         mvc.perform(get("/api/academies/a/my-students/a-1/notes").header("Authorization",token(TEACHER))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1));
         mvc.perform(get("/api/academies/a/my-students/a-1/notes").header("Authorization",token(OWNER))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+        mvc.perform(delete("/api/academies/a/my-students/a-1/notes/"+noteId).header("Authorization",token(OWNER))).andExpect(status().isNotFound());
+        mvc.perform(delete("/api/academies/b/my-students/b-1/notes/"+noteId).header("Authorization",token(TEACHER))).andExpect(status().isForbidden());
+        mvc.perform(delete("/api/academies/a/my-students/a-1/notes/"+noteId).header("Authorization",token(TEACHER)).header("X-Demo-Account","owner")).andExpect(status().isNoContent());
+        mvc.perform(get("/api/academies/a/my-students/a-1/notes").header("Authorization",token(TEACHER))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
     }
     @Test void initialOwnerIsNotRecreatedOrPromotedWhenDirectoryAlreadyExists()throws Exception{
         var otherSettings=new AuthSettings("supabase","https://fictional-project.supabase.co","sb_publishable_fake",UUID.randomUUID().toString(),NAMESPACE,"127.0.0.1","postgres");

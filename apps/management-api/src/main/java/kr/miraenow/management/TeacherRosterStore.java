@@ -31,6 +31,11 @@ final class TeacherRosterStore {
   var updated=new Note(old.id(),old.academyId(),old.teacherId(),old.studentId(),old.category(),old.content(),old.createdAt(),true,done,done?now:null);
   save(new State(state.overrides(),state.notes().stream().map(note->note.id().equals(noteId)?updated:note).toList()));return updated;
  }
+ synchronized void remove(String academy,String teacher,String student,String noteId){
+  var owned=notes(academy,teacher,student).stream().filter(note->note.id().equals(noteId)).findFirst()
+    .orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"내 기록을 찾을 수 없습니다."));
+  save(new State(state.overrides(),state.notes().stream().filter(note->!note.equals(owned)).toList()));
+ }
  private void save(State next){
   document.write(json.writeValueAsBytes(next));
   state=next;

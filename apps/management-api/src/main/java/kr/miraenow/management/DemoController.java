@@ -116,7 +116,7 @@ public class DemoController {
     static class TuitionSelectionException extends ResponseStatusException {
         TuitionSelectionException(){super(HttpStatus.BAD_REQUEST,"원비표 정보가 변경되었습니다. 학년·과목에 맞는 원비를 다시 확인해 주세요.");}
     }
-    private Account authorize(String id,String academyId) {
+    Account authorize(String id,String academyId) {
         Account a=account(id);
         if(!a.role().equals("OWNER")&&!academyId.equals(a.academyId())) fail(HttpStatus.FORBIDDEN,"소속 학원만 접근할 수 있습니다.");
         if(academies.stream().noneMatch(x->x.id().equals(academyId))) fail(HttpStatus.NOT_FOUND,"학원을 찾을 수 없습니다.");

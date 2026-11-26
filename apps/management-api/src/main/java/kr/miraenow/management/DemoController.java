@@ -13,7 +13,9 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api")
 public class DemoController {
-    record Account(String id, String name, String role, String academyId) {}
+    record Account(String id, String name, String role, String academyId, String teachingAssignment) {
+        Account(String id,String name,String role,String academyId){this(id,name,role,academyId,switch(id){case "owner"->"원장님";case "teacher-minseong-a"->"민성T";case "teacher-dohyeong-a"->"도형T";case "teacher-seona-a"->"선아T";default->"";});}
+    }
     record Academy(String id, String name) {}
     record Course(@NotNull @Pattern(regexp="국어|영어|수학|과학") String subject,
                   @NotNull @Min(0) @Max(1000000) Integer monthlyFee, String rateId, String courseLabel, Integer weeklyLessons) {
@@ -51,11 +53,7 @@ public class DemoController {
         ScheduleInput(String studentId,String subject,int day,String start,String end){this(studentId,subject,day,start,end,null,null,null);}
     }
     record ScheduleBatch(@NotEmpty @Size(max=7) List<@NotNull @Valid ScheduleInput> lessons) {}
-    private final List<Account> accounts=List.of(new Account("owner","가상 원장","OWNER",null),
-        new Account("manager-a","A학원 가상 실장","MANAGER","a"),new Account("teacher-b","B학원 가상 선생님","TEACHER","b"),
-        new Account("teacher-minseong-a","민성T · 가상 A학원","TEACHER","a"),
-        new Account("teacher-dohyeong-a","도형T · 가상 A학원","TEACHER","a"),
-        new Account("teacher-seona-a","선아T · 가상 A학원","TEACHER","a"));
+    private StaffDirectory staffDirectory;
     private final List<Academy> academies=List.of(new Academy("a","가상 A학원"),new Academy("b","가상 B학원"));
     private final TuitionCatalog tuitionCatalog;
     private final List<Student> students=new CopyOnWriteArrayList<>();
@@ -68,7 +66,7 @@ public class DemoController {
     private final TimetableStore timetableStore;
     public DemoController(){this(Clock.system(ZoneId.of("Asia/Seoul")),null);}
     @org.springframework.beans.factory.annotation.Autowired
-    public DemoController(StateStorage storage){this(Clock.system(ZoneId.of("Asia/Seoul")),storage,true);}
+    public DemoController(StateStorage storage,StaffDirectory staffDirectory){this(Clock.system(ZoneId.of("Asia/Seoul")),storage,true);this.staffDirectory=staffDirectory;}
     DemoController(Clock clock){this(clock,null);}
     DemoController(Clock clock,java.nio.file.Path storage){this(clock,new StateStorage(storage),true);}
     DemoController(Clock clock,StateStorage storage,boolean backed) {
@@ -108,7 +106,7 @@ public class DemoController {
         }
         checkpoint();
     }
-    private Account account(String id) {return accounts.stream().filter(a->a.id().equals(id)).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.UNAUTHORIZED));}
+    private Account account(String id) {return staffDirectory==null?StaffDirectory.demo(id):staffDirectory.byAccount(id);}
     private void fail(HttpStatus status,String message) {throw new ResponseStatusException(status,message);}
     @ExceptionHandler(ResponseStatusException.class)
     org.springframework.http.ResponseEntity<Map<String,String>> businessError(ResponseStatusException error){
@@ -135,26 +133,26 @@ public class DemoController {
             if(finance(a)){course.put("monthlyFee",c.monthlyFee());course.put("rateId",c.rateId());course.put("courseLabel",c.courseLabel());course.put("weeklyLessons",c.weeklyLessons());}return course;}).toList());
         return result;
     }
-    @GetMapping("/demo-accounts") List<Account> accounts(){return accounts;}
+    @GetMapping("/demo-accounts") List<Account> accounts(@StaffAccount String id){return staffDirectory!=null&&staffDirectory.settings.real()?List.of(account(id)):StaffDirectory.DEMO;}
     @GetMapping("/academies/{academyId}/tuition-rates")
-    List<TuitionCatalog.Rate> tuitionRates(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
+    List<TuitionCatalog.Rate> tuitionRates(@StaffAccount String id,@PathVariable String academyId){
         Account a=authorize(id,academyId);
         if(!finance(a)) fail(HttpStatus.FORBIDDEN,"원비표는 원장·실장만 확인할 수 있습니다.");
         return tuitionCatalog.forAcademy(academyId);
     }
     @PostMapping("/academies/{academyId}/tuition-rates") @ResponseStatus(HttpStatus.CREATED)
-    TuitionCatalog.Rate addRate(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody TuitionCatalog.RateInput input){
+    TuitionCatalog.Rate addRate(@StaffAccount String id,@PathVariable String academyId,@Valid @RequestBody TuitionCatalog.RateInput input){
         requireFinance(id,academyId); return tuitionCatalog.save(academyId,null,input);
     }
     @PutMapping("/academies/{academyId}/tuition-rates/{rateId}")
-    TuitionCatalog.Rate editRate(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String rateId,@Valid @RequestBody TuitionCatalog.RateInput input){
+    TuitionCatalog.Rate editRate(@StaffAccount String id,@PathVariable String academyId,@PathVariable String rateId,@Valid @RequestBody TuitionCatalog.RateInput input){
         requireFinance(id,academyId); return tuitionCatalog.save(academyId,rateId,input);
     }
     private void requireFinance(String id,String academyId){if(!finance(authorize(id,academyId)))fail(HttpStatus.FORBIDDEN,"원비 변경은 원장·실장만 가능합니다.");}
-    @GetMapping("/academies") List<Academy> academies(@RequestHeader("X-Demo-Account") String id){Account a=account(id);return academies.stream().filter(x->a.role().equals("OWNER")||x.id().equals(a.academyId())).toList();}
-    @GetMapping("/academies/{academyId}/students") List<Map<String,Object>> students(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){Account a=authorize(id,academyId);progressStudents();return students.stream().filter(s->s.academyId().equals(academyId)).map(s->view(s,a)).toList();}
+    @GetMapping("/academies") List<Academy> academies(@StaffAccount String id){Account a=account(id);return academies.stream().filter(x->a.role().equals("OWNER")||x.id().equals(a.academyId())).toList();}
+    @GetMapping("/academies/{academyId}/students") List<Map<String,Object>> students(@StaffAccount String id,@PathVariable String academyId){Account a=authorize(id,academyId);progressStudents();return students.stream().filter(s->s.academyId().equals(academyId)).map(s->view(s,a)).toList();}
     @PostMapping("/academies/{academyId}/students") @ResponseStatus(HttpStatus.CREATED)
-    synchronized Map<String,Object> create(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody Enrollment input){
+    synchronized Map<String,Object> create(@StaffAccount String id,@PathVariable String academyId,@Valid @RequestBody Enrollment input){
         Account a=authorize(id,academyId);
         if(!finance(a)) fail(HttpStatus.FORBIDDEN,"학생 등록은 원장·실장만 가능합니다.");
         List<Course> courses=resolveCourses(academyId,input.grade(),input.courses(),List.of());
@@ -185,7 +183,7 @@ public class DemoController {
         students.clear();students.addAll(nextStudents);lessons=new CopyOnWriteArrayList<>(nextLessons);
     }
     @PutMapping("/academies/{academyId}/students/{studentId}/courses")
-    synchronized Map<String,Object> updateCourses(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String studentId,@Valid @RequestBody CourseUpdate input){
+    synchronized Map<String,Object> updateCourses(@StaffAccount String id,@PathVariable String academyId,@PathVariable String studentId,@Valid @RequestBody CourseUpdate input){
         requireFinance(id,academyId);progressStudents();var previous=findStudent(academyId,studentId);
         if(!previous.status().equals("ACTIVE"))fail(HttpStatus.BAD_REQUEST,"재원생의 수강 과목만 변경할 수 있습니다.");
         var courses=resolveCourses(academyId,previous.grade(),input.courses(),previous.courses());
@@ -193,12 +191,12 @@ public class DemoController {
         saveEnrollment(updated,courses.stream().map(Course::subject).collect(java.util.stream.Collectors.toSet()));return view(updated,account(id));
     }
     @PostMapping("/academies/{academyId}/students/{studentId}/withdraw")
-    synchronized Map<String,Object> withdrawStudent(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String studentId){
+    synchronized Map<String,Object> withdrawStudent(@StaffAccount String id,@PathVariable String academyId,@PathVariable String studentId){
         requireFinance(id,academyId);progressStudents();var previous=findStudent(academyId,studentId);
         var updated=withEnrollment(previous,previous.courses(),"WITHDRAWN");saveEnrollment(updated,Set.of());return view(updated,account(id));
     }
     @PutMapping("/academies/{academyId}/students/{studentId}/contact")
-    synchronized Map<String,Object> updateContact(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String studentId,@Valid @RequestBody ContactInput input){
+    synchronized Map<String,Object> updateContact(@StaffAccount String id,@PathVariable String academyId,@PathVariable String studentId,@Valid @RequestBody ContactInput input){
         requireFinance(id,academyId);progressStudents();
         for(int i=0;i<students.size();i++){
             Student previous=students.get(i);
@@ -210,17 +208,17 @@ public class DemoController {
         throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     }
     @GetMapping("/academies/{academyId}/materials/sample/tags")
-    List<String> materialTags(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
+    List<String> materialTags(@StaffAccount String id,@PathVariable String academyId){
         authorize(id,academyId);return library.tags(academyId);
     }
     @PutMapping("/academies/{academyId}/materials/sample/tags")
-    List<String> saveMaterialTags(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody TagsInput input){
+    List<String> saveMaterialTags(@StaffAccount String id,@PathVariable String academyId,@Valid @RequestBody TagsInput input){
         authorize(id,academyId);
         List<String> tags=input.tags().stream().map(t->t.replaceAll("[\\s#]", "").toLowerCase(Locale.ROOT)).distinct().toList();
         if(tags.stream().anyMatch(String::isBlank))fail(HttpStatus.BAD_REQUEST,"태그 내용을 입력하세요.");
         return library.tags(academyId,tags);
     }
-    private String teacherAssignmentName(String id){return switch(id){case "owner"->"원장님";case "teacher-minseong-a"->"민성T";case "teacher-dohyeong-a"->"도형T";case "teacher-seona-a"->"선아T";default->"";};}
+    private String teacherAssignmentName(String id){return account(id).teachingAssignment();}
     private List<String> automaticSubjects(String id,Student student){String teacher=teacherAssignmentName(id);if(teacher.isBlank())return List.of();return student.courses().stream().filter(course->teacher.equals(TeachingAssignments.primary(student.academyId(),student.grade(),course.subject()))).map(Course::subject).toList();}
     private boolean inMyRoster(String id,Student student){String mode=teacherRosters.mode(student.academyId(),id,student.id());return student.status().equals("ACTIVE")&&!mode.equals("EXCLUDE")&&(mode.equals("INCLUDE")||!automaticSubjects(id,student).isEmpty());}
     private Map<String,Object> myRosterEntry(Account teacher,Student student){
@@ -228,34 +226,34 @@ public class DemoController {
         return Map.of("student",view(student,teacher),"automaticSubjects",automaticSubjects(teacher.id(),student),"mode",teacherRosters.mode(student.academyId(),teacher.id(),student.id()),"included",inMyRoster(teacher.id(),student),"noteCount",notes.size(),"lastNoteAt",notes.isEmpty()?"":notes.getFirst().createdAt(),"pendingCount",notes.stream().filter(note->note.followUp()&&!note.done()).count());
     }
     @GetMapping("/academies/{academyId}/my-students")
-    synchronized Map<String,Object> myStudents(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
+    synchronized Map<String,Object> myStudents(@StaffAccount String id,@PathVariable String academyId){
         var teacher=authorize(id,academyId);progressStudents();
         return Map.of("teacherName",teacher.name(),"automaticTeacher",teacherAssignmentName(id),"automaticEnabled",academyId.equals("a")&&!teacherAssignmentName(id).isBlank(),"entries",students.stream().filter(student->student.academyId().equals(academyId)).map(student->myRosterEntry(teacher,student)).toList());
     }
     record RosterChoice(@NotNull @Pattern(regexp="AUTO|INCLUDE|EXCLUDE") String mode) {}
     @PutMapping("/academies/{academyId}/my-students/{studentId}/membership")
-    synchronized Map<String,Object> chooseMyStudent(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String studentId,@Valid @RequestBody RosterChoice input){
+    synchronized Map<String,Object> chooseMyStudent(@StaffAccount String id,@PathVariable String academyId,@PathVariable String studentId,@Valid @RequestBody RosterChoice input){
         var teacher=authorize(id,academyId);progressStudents();var student=findStudent(academyId,studentId);
         if(!student.status().equals("ACTIVE"))fail(HttpStatus.BAD_REQUEST,"재원생만 내 학생 명단에 추가하거나 제외할 수 있습니다.");
         teacherRosters.choose(academyId,id,studentId,input.mode());return myRosterEntry(teacher,student);
     }
     @GetMapping("/academies/{academyId}/my-students/{studentId}/notes")
-    List<TeacherRosterStore.Note> myStudentNotes(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String studentId){authorize(id,academyId);findStudent(academyId,studentId);return teacherRosters.notes(academyId,id,studentId);}
+    List<TeacherRosterStore.Note> myStudentNotes(@StaffAccount String id,@PathVariable String academyId,@PathVariable String studentId){authorize(id,academyId);findStudent(academyId,studentId);return teacherRosters.notes(academyId,id,studentId);}
     record StudentNote(@NotNull @Pattern(regexp="진도|특이사항|상담|기타") String category,@NotBlank @Size(max=2000) String content,boolean followUp) {}
     @PostMapping("/academies/{academyId}/my-students/{studentId}/notes") @ResponseStatus(HttpStatus.CREATED)
-    synchronized TeacherRosterStore.Note addMyStudentNote(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String studentId,@Valid @RequestBody StudentNote input){
+    synchronized TeacherRosterStore.Note addMyStudentNote(@StaffAccount String id,@PathVariable String academyId,@PathVariable String studentId,@Valid @RequestBody StudentNote input){
         authorize(id,academyId);progressStudents();var student=findStudent(academyId,studentId);if(!inMyRoster(id,student))fail(HttpStatus.BAD_REQUEST,"내 학생 명단의 재원생에게만 새 기록을 추가할 수 있습니다.");
         return teacherRosters.add(academyId,id,studentId,input.category(),input.content(),input.followUp(),TimetableStore.seoul(clock).toOffsetDateTime().toString());
     }
     record FollowUpInput(boolean done) {}
     @PutMapping("/academies/{academyId}/my-students/{studentId}/notes/{noteId}/follow-up")
-    synchronized TeacherRosterStore.Note resolveMyStudentNote(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String studentId,@PathVariable String noteId,@Valid @RequestBody FollowUpInput input){authorize(id,academyId);findStudent(academyId,studentId);return teacherRosters.followUp(academyId,id,studentId,noteId,input.done(),TimetableStore.seoul(clock).toOffsetDateTime().toString());}
+    synchronized TeacherRosterStore.Note resolveMyStudentNote(@StaffAccount String id,@PathVariable String academyId,@PathVariable String studentId,@PathVariable String noteId,@Valid @RequestBody FollowUpInput input){authorize(id,academyId);findStudent(academyId,studentId);return teacherRosters.followUp(academyId,id,studentId,noteId,input.done(),TimetableStore.seoul(clock).toOffsetDateTime().toString());}
     record MessageRecipient(@NotBlank String studentId,@NotNull @Pattern(regexp="학생|부|모|학부모") String target) {}
     record TestMessage(@NotBlank @Size(max=2000) String text,@NotEmpty @Size(max=450) List<@NotNull @Valid MessageRecipient> recipients,@Min(0) @Max(3) int attachmentCount,@Size(max=40) String scheduledAt) {}
     @GetMapping("/academies/{academyId}/messages")
-    List<MessageLog.Entry> messageHistory(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){authorize(id,academyId);return messageLog.list(academyId);}
+    List<MessageLog.Entry> messageHistory(@StaffAccount String id,@PathVariable String academyId){authorize(id,academyId);return messageLog.list(academyId);}
     @PostMapping("/academies/{academyId}/messages/test") @ResponseStatus(HttpStatus.CREATED)
-    synchronized List<MessageLog.Entry> recordTestMessage(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody TestMessage input){
+    synchronized List<MessageLog.Entry> recordTestMessage(@StaffAccount String id,@PathVariable String academyId,@Valid @RequestBody TestMessage input){
         Account sender=authorize(id,academyId);progressStudents();String schedule=null;
         if(input.scheduledAt()!=null&&!input.scheduledAt().isBlank()){
             try{var time=OffsetDateTime.parse(input.scheduledAt());if(!time.toInstant().isAfter(clock.instant()))fail(HttpStatus.BAD_REQUEST,"시험 예약은 미래 시각을 선택하세요.");schedule=time.toString();}catch(java.time.format.DateTimeParseException error){fail(HttpStatus.BAD_REQUEST,"예약 시각을 확인하세요.");}
@@ -275,29 +273,29 @@ public class DemoController {
     record FileLocation(@Size(max=100) String folderId) {}
     private void libraryAccess(String id,String academyId,String scope){authorize(id,academyId);if(scope.equals("documents"))requireFinance(id,academyId);}
     @GetMapping("/academies/{academyId}/library/{scope}")
-    WorkspaceLibrary.Library library(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String scope){libraryAccess(id,academyId,scope);return library.get(academyId,scope);}
+    WorkspaceLibrary.Library library(@StaffAccount String id,@PathVariable String academyId,@PathVariable String scope){libraryAccess(id,academyId,scope);return library.get(academyId,scope);}
     @PostMapping("/academies/{academyId}/library/{scope}/folders") @ResponseStatus(HttpStatus.CREATED)
-    WorkspaceLibrary.Folder createFolder(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String scope,@Valid @RequestBody FolderInput input){libraryAccess(id,academyId,scope);return library.folder(academyId,scope,null,input.name(),input.parentId());}
+    WorkspaceLibrary.Folder createFolder(@StaffAccount String id,@PathVariable String academyId,@PathVariable String scope,@Valid @RequestBody FolderInput input){libraryAccess(id,academyId,scope);return library.folder(academyId,scope,null,input.name(),input.parentId());}
     @PutMapping("/academies/{academyId}/library/{scope}/folders/{folderId}")
-    WorkspaceLibrary.Folder editFolder(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String scope,@PathVariable String folderId,@Valid @RequestBody FolderInput input){libraryAccess(id,academyId,scope);return library.folder(academyId,scope,folderId,input.name(),input.parentId());}
+    WorkspaceLibrary.Folder editFolder(@StaffAccount String id,@PathVariable String academyId,@PathVariable String scope,@PathVariable String folderId,@Valid @RequestBody FolderInput input){libraryAccess(id,academyId,scope);return library.folder(academyId,scope,folderId,input.name(),input.parentId());}
     @DeleteMapping("/academies/{academyId}/library/{scope}/folders/{folderId}") @ResponseStatus(HttpStatus.NO_CONTENT)
-    void removeFolder(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String scope,@PathVariable String folderId){libraryAccess(id,academyId,scope);library.removeFolder(academyId,scope,folderId);}
+    void removeFolder(@StaffAccount String id,@PathVariable String academyId,@PathVariable String scope,@PathVariable String folderId){libraryAccess(id,academyId,scope);library.removeFolder(academyId,scope,folderId);}
     @PutMapping("/academies/{academyId}/library/{scope}/files/{fileId}/folder")
-    WorkspaceLibrary.Library moveFile(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String scope,@PathVariable String fileId,@Valid @RequestBody FileLocation input){libraryAccess(id,academyId,scope);return library.moveFile(academyId,scope,fileId,input.folderId());}
+    WorkspaceLibrary.Library moveFile(@StaffAccount String id,@PathVariable String academyId,@PathVariable String scope,@PathVariable String fileId,@Valid @RequestBody FileLocation input){libraryAccess(id,academyId,scope);return library.moveFile(academyId,scope,fileId,input.folderId());}
     @GetMapping("/academies/{academyId}/documents")
-    Map<String,Object> documents(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
+    Map<String,Object> documents(@StaffAccount String id,@PathVariable String academyId){
         requireFinance(id,academyId);
         return Map.of("categories",List.of("사업자 등록증","날인·인감","계약서","이수증","기타 서류"),"files",List.of());
     }
     @GetMapping("/academies/{academyId}/timetable-config")
-    Map<String,Object> timetableConfig(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
+    Map<String,Object> timetableConfig(@StaffAccount String id,@PathVariable String academyId){
         authorize(id,academyId);return Map.of("sectors",TeachingAssignments.sectors(academyId),"week",TeachingAssignments.week(academyId));
     }
-    @GetMapping("/academies/{academyId}/lessons") List<Lesson> lessons(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
+    @GetMapping("/academies/{academyId}/lessons") List<Lesson> lessons(@StaffAccount String id,@PathVariable String academyId){
         authorize(id,academyId);progressStudents();Set<String> allowed=new HashSet<>();students.stream().filter(s->s.academyId().equals(academyId)&&s.status().equals("ACTIVE")).forEach(s->allowed.add(s.id()));return lessons.stream().filter(l->allowed.contains(l.studentId())).toList();
     }
     @GetMapping("/academies/{academyId}/timetables")
-    Map<String,Object> timetableMonths(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId){
+    Map<String,Object> timetableMonths(@StaffAccount String id,@PathVariable String academyId){
         authorize(id,academyId);progressStudents();
         String month=YearMonth.from(TimetableStore.seoul(clock)).toString();
         return Map.of("month",month,"name",TimetableStore.name(month),"plans",timetableStore.plans(academyId).stream().map(plan->Map.of("month",plan.month(),"name",TimetableStore.name(plan.month()),"count",plan.lessons().size())).toList(),"archives",timetableStore.snapshots(academyId).stream().map(s->Map.of("month",s.month(),"name",s.name(),"capturedAt",s.capturedAt(),"source",s.source())).toList());
@@ -310,9 +308,9 @@ public class DemoController {
         if(!target.isAfter(current)||target.isAfter(current.plusMonths(12)))fail(HttpStatus.BAD_REQUEST,"다음 달부터 12개월 이내의 계획 시간표를 선택하세요.");
     }
     @PostMapping("/academies/{academyId}/timetables/plans") @ResponseStatus(HttpStatus.CREATED)
-    synchronized TimetableStore.Plan createPlan(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody PlanInput input){requireFinance(id,academyId);progressStudents();futureMonth(input.month());return timetableStore.createPlan(academyId,input.month(),input.copyCurrent());}
+    synchronized TimetableStore.Plan createPlan(@StaffAccount String id,@PathVariable String academyId,@Valid @RequestBody PlanInput input){requireFinance(id,academyId);progressStudents();futureMonth(input.month());return timetableStore.createPlan(academyId,input.month(),input.copyCurrent());}
     @GetMapping("/academies/{academyId}/timetables/plans/{month}")
-    Map<String,Object> planView(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String month){
+    Map<String,Object> planView(@StaffAccount String id,@PathVariable String academyId,@PathVariable String month){
         authorize(id,academyId);progressStudents();var plan=timetableStore.plan(academyId,month);
         var members=students.stream().filter(student->student.academyId().equals(academyId)&&student.status().equals("ACTIVE")).toList();var ids=members.stream().map(Student::id).collect(java.util.stream.Collectors.toSet());
         return Map.of("month",month,"name",TimetableStore.name(month),"source","PLAN","editable",month.compareTo(YearMonth.from(TimetableStore.seoul(clock)).toString())>0,"students",members.stream().map(student->new TimetableStore.SnapshotStudent(student.id(),student.name(),student.school(),student.grade())).toList(),"lessons",plan.lessons().stream().filter(lesson->ids.contains(lesson.studentId())).toList(),"week",TeachingAssignments.week(academyId));
@@ -327,17 +325,17 @@ public class DemoController {
         return List.copyOf(result);
     }
     @PostMapping("/academies/{academyId}/lessons/group") @ResponseStatus(HttpStatus.CREATED)
-    synchronized List<Lesson> scheduleGroup(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody GroupInput input){authorize(id,academyId);progressStudents();var prepared=prepareGroup(academyId,input,lessons);lessons.addAll(prepared);checkpoint();return prepared;}
+    synchronized List<Lesson> scheduleGroup(@StaffAccount String id,@PathVariable String academyId,@Valid @RequestBody GroupInput input){authorize(id,academyId);progressStudents();var prepared=prepareGroup(academyId,input,lessons);lessons.addAll(prepared);checkpoint();return prepared;}
     @PostMapping("/academies/{academyId}/timetables/plans/{month}/lessons/group") @ResponseStatus(HttpStatus.CREATED)
-    synchronized List<Lesson> schedulePlanGroup(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String month,@Valid @RequestBody GroupInput input){authorize(id,academyId);progressStudents();futureMonth(month);var plan=timetableStore.plan(academyId,month);var prepared=prepareGroup(academyId,input,plan.lessons());var next=new ArrayList<>(plan.lessons());next.addAll(prepared);timetableStore.updatePlan(academyId,month,next);return prepared;}
+    synchronized List<Lesson> schedulePlanGroup(@StaffAccount String id,@PathVariable String academyId,@PathVariable String month,@Valid @RequestBody GroupInput input){authorize(id,academyId);progressStudents();futureMonth(month);var plan=timetableStore.plan(academyId,month);var prepared=prepareGroup(academyId,input,plan.lessons());var next=new ArrayList<>(plan.lessons());next.addAll(prepared);timetableStore.updatePlan(academyId,month,next);return prepared;}
     @PutMapping("/academies/{academyId}/timetables/plans/{month}/lessons/{lessonId}")
-    synchronized Lesson editPlanLesson(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String month,@PathVariable String lessonId,@Valid @RequestBody ScheduleInput input){
+    synchronized Lesson editPlanLesson(@StaffAccount String id,@PathVariable String academyId,@PathVariable String month,@PathVariable String lessonId,@Valid @RequestBody ScheduleInput input){
         authorize(id,academyId);progressStudents();futureMonth(month);var plan=timetableStore.plan(academyId,month);var old=plan.lessons().stream().filter(lesson->lesson.id().equals(lessonId)).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
         if(!old.studentId().equals(input.studentId())||!old.subject().equals(input.subject()))fail(HttpStatus.BAD_REQUEST,"기존 학생과 과목만 수정하세요.");
         var value=prepareLesson(academyId,input,plan.lessons().stream().filter(lesson->!lesson.id().equals(lessonId)).toList());var updated=new Lesson(old.id(),old.studentId(),old.subject(),value.day(),value.start(),value.end(),old.sector(),old.primaryTeacher(),old.facilitator(),old.color());timetableStore.updatePlan(academyId,month,plan.lessons().stream().map(lesson->lesson.id().equals(lessonId)?updated:lesson).toList());return updated;
     }
     @DeleteMapping("/academies/{academyId}/timetables/plans/{month}/lessons/{lessonId}") @ResponseStatus(HttpStatus.NO_CONTENT)
-    synchronized void removePlanLesson(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String month,@PathVariable String lessonId){authorize(id,academyId);progressStudents();futureMonth(month);var plan=timetableStore.plan(academyId,month);if(plan.lessons().stream().noneMatch(lesson->lesson.id().equals(lessonId)))fail(HttpStatus.NOT_FOUND,"배정이 없습니다.");timetableStore.updatePlan(academyId,month,plan.lessons().stream().filter(lesson->!lesson.id().equals(lessonId)).toList());}
+    synchronized void removePlanLesson(@StaffAccount String id,@PathVariable String academyId,@PathVariable String month,@PathVariable String lessonId){authorize(id,academyId);progressStudents();futureMonth(month);var plan=timetableStore.plan(academyId,month);if(plan.lessons().stream().noneMatch(lesson->lesson.id().equals(lessonId)))fail(HttpStatus.NOT_FOUND,"배정이 없습니다.");timetableStore.updatePlan(academyId,month,plan.lessons().stream().filter(lesson->!lesson.id().equals(lessonId)).toList());}
     record BlockInput(@NotEmpty @Size(max=150) List<@NotNull Lesson> lessons,@Pattern(regexp="#[0-9a-fA-F]{6}") String color) {}
     private List<Lesson> checkedBlock(String academyId,BlockInput input,List<Lesson> source){
         if(input.lessons().isEmpty()||input.lessons().size()>150)fail(HttpStatus.BAD_REQUEST,"수업 블록을 다시 선택하세요.");
@@ -360,31 +358,31 @@ public class DemoController {
         return source.stream().map(lesson->ids.contains(lesson.id())?new Lesson(lesson.id(),lesson.studentId(),lesson.subject(),lesson.day(),lesson.start(),lesson.end(),lesson.sector(),lesson.primaryTeacher(),lesson.facilitator(),normalized):lesson).toList();
     }
     @PostMapping("/academies/{academyId}/lessons/block/color")
-    synchronized List<Lesson> changeBlockColor(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody BlockInput input){
+    synchronized List<Lesson> changeBlockColor(@StaffAccount String id,@PathVariable String academyId,@Valid @RequestBody BlockInput input){
         authorize(id,academyId);progressStudents();var block=checkedBlock(academyId,input,lessons);var next=colorBlock(lessons,block,input.color());
         var saved=timetableStore.checkpoint(clock,students,next);lessons=new CopyOnWriteArrayList<>(saved);var ids=block.stream().map(Lesson::id).collect(java.util.stream.Collectors.toSet());return next.stream().filter(lesson->ids.contains(lesson.id())).toList();
     }
     @PostMapping("/academies/{academyId}/lessons/block/remove") @ResponseStatus(HttpStatus.NO_CONTENT)
-    synchronized void removeBlock(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody BlockInput input){
+    synchronized void removeBlock(@StaffAccount String id,@PathVariable String academyId,@Valid @RequestBody BlockInput input){
         authorize(id,academyId);progressStudents();var block=checkedBlock(academyId,input,lessons);var ids=block.stream().map(Lesson::id).collect(java.util.stream.Collectors.toSet());var next=lessons.stream().filter(lesson->!ids.contains(lesson.id())).toList();
         var saved=timetableStore.checkpoint(clock,students,next);lessons=new CopyOnWriteArrayList<>(saved);
     }
     @PostMapping("/academies/{academyId}/timetables/plans/{month}/lessons/block/color")
-    synchronized List<Lesson> changePlanBlockColor(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String month,@Valid @RequestBody BlockInput input){
+    synchronized List<Lesson> changePlanBlockColor(@StaffAccount String id,@PathVariable String academyId,@PathVariable String month,@Valid @RequestBody BlockInput input){
         authorize(id,academyId);progressStudents();futureMonth(month);var plan=timetableStore.plan(academyId,month);var block=checkedBlock(academyId,input,plan.lessons());var next=colorBlock(plan.lessons(),block,input.color());timetableStore.updatePlan(academyId,month,next);
         var ids=block.stream().map(Lesson::id).collect(java.util.stream.Collectors.toSet());return next.stream().filter(lesson->ids.contains(lesson.id())).toList();
     }
     @PostMapping("/academies/{academyId}/timetables/plans/{month}/lessons/block/remove") @ResponseStatus(HttpStatus.NO_CONTENT)
-    synchronized void removePlanBlock(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String month,@Valid @RequestBody BlockInput input){
+    synchronized void removePlanBlock(@StaffAccount String id,@PathVariable String academyId,@PathVariable String month,@Valid @RequestBody BlockInput input){
         authorize(id,academyId);progressStudents();futureMonth(month);var plan=timetableStore.plan(academyId,month);var block=checkedBlock(academyId,input,plan.lessons());var ids=block.stream().map(Lesson::id).collect(java.util.stream.Collectors.toSet());timetableStore.updatePlan(academyId,month,plan.lessons().stream().filter(lesson->!ids.contains(lesson.id())).toList());
     }
     @GetMapping("/academies/{academyId}/timetables/{month}")
-    TimetableStore.Snapshot archivedTimetable(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String month){
+    TimetableStore.Snapshot archivedTimetable(@StaffAccount String id,@PathVariable String academyId,@PathVariable String month){
         authorize(id,academyId);progressStudents();
         return timetableStore.snapshots(academyId).stream().filter(s->s.month().equals(month)).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"보관된 시간표가 없습니다."));
     }
     @PutMapping("/academies/{academyId}/lessons/{lessonId}")
-    synchronized Lesson editLesson(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String lessonId,@Valid @RequestBody ScheduleInput input){
+    synchronized Lesson editLesson(@StaffAccount String id,@PathVariable String academyId,@PathVariable String lessonId,@Valid @RequestBody ScheduleInput input){
         Lesson old=lessons(id,academyId).stream().filter(l->l.id().equals(lessonId)).findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
         if(!old.studentId().equals(input.studentId())||!old.subject().equals(input.subject()))fail(HttpStatus.BAD_REQUEST,"기존 학생과 과목의 배정만 수정할 수 있습니다.");
         Lesson proposed=prepareLesson(academyId,input,lessons.stream().filter(l->!l.id().equals(lessonId)).toList());
@@ -392,13 +390,13 @@ public class DemoController {
         lessons.replaceAll(l->l.id().equals(lessonId)?updated:l);checkpoint();return updated;
     }
     @PostMapping("/academies/{academyId}/lessons") @ResponseStatus(HttpStatus.CREATED)
-    synchronized Lesson schedule(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody ScheduleInput input){
+    synchronized Lesson schedule(@StaffAccount String id,@PathVariable String academyId,@Valid @RequestBody ScheduleInput input){
         authorize(id,academyId);progressStudents();
         Lesson lesson=prepareLesson(academyId,input,lessons);
         lessons.add(lesson);checkpoint();return lesson;
     }
     @PostMapping("/academies/{academyId}/lessons/batch") @ResponseStatus(HttpStatus.CREATED)
-    synchronized List<Lesson> scheduleBatch(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@Valid @RequestBody ScheduleBatch input){
+    synchronized List<Lesson> scheduleBatch(@StaffAccount String id,@PathVariable String academyId,@Valid @RequestBody ScheduleBatch input){
         authorize(id,academyId);progressStudents();
         List<ScheduleInput> requests=input.lessons();
         if(requests.stream().map(ScheduleInput::studentId).distinct().count()!=1||requests.stream().map(ScheduleInput::subject).distinct().count()!=1)
@@ -427,7 +425,7 @@ public class DemoController {
             sector,TeachingAssignments.primary(academyId,student.grade(),input.subject()),facilitator,input.color()==null?null:input.color().toLowerCase(Locale.ROOT));return lesson;
     }
     @DeleteMapping("/academies/{academyId}/lessons/{lessonId}") @ResponseStatus(HttpStatus.NO_CONTENT)
-    synchronized void unschedule(@RequestHeader("X-Demo-Account") String id,@PathVariable String academyId,@PathVariable String lessonId){
+    synchronized void unschedule(@StaffAccount String id,@PathVariable String academyId,@PathVariable String lessonId){
         if(lessons(id,academyId).stream().noneMatch(l->l.id().equals(lessonId)))fail(HttpStatus.NOT_FOUND,"일정을 찾을 수 없습니다.");lessons.removeIf(l->l.id().equals(lessonId));checkpoint();
     }
 }

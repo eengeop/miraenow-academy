@@ -31,5 +31,9 @@ class StateStorage implements AutoCloseable {
         return documents.computeIfAbsent(key,k->postgres==null?StateDocument.local(directory==null?null:directory.resolve(k+".json")):postgres.document(k));
     }
     void check(){if(postgres!=null)postgres.check();}
+    java.sql.Connection connection() throws java.sql.SQLException {
+        if(postgres==null)throw new IllegalStateException("직원 인증에는 PostgreSQL 저장 설정이 필요합니다.");
+        check();return postgres.connect();
+    }
     @jakarta.annotation.PreDestroy public void close(){if(postgres!=null)postgres.close();}
 }

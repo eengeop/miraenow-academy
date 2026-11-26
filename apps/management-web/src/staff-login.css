@@ -1,0 +1,7 @@
+.staff-login{min-height:100dvh;display:grid;place-items:center;background:#253862;padding:24px;margin:0;width:100%;box-sizing:border-box}
+.staff-login-card{background:var(--panel,#fff);color:var(--text,#253862);border-radius:20px;padding:36px;width:min(100%,420px);box-sizing:border-box;box-shadow:0 20px 60px #0003}
+.staff-login-card h1{margin:8px 0}.staff-login-card form{display:grid;gap:18px;margin-top:28px}.staff-login-card label{display:grid;gap:8px}.staff-login-card input{width:100%;box-sizing:border-box}.staff-login-card .primary{width:100%}.staff-login-card>button{margin:8px 8px 0 0}
+@media(max-width:480px){.staff-login{padding:16px}.staff-login-card{padding:26px}}
+
+.staff-account{display:flex;align-items:center;gap:10px}
+[data-theme=dark] .staff-login-card{background:var(--dark-panel);color:#dbe5f5}

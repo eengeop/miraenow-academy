@@ -11,7 +11,7 @@ class SlackNewsController {
     private final SlackNewsService slack;
     SlackNewsController(DemoController accounts,SlackNewsService slack){this.accounts=accounts;this.slack=slack;}
     @GetMapping
-    ResponseEntity<SlackNewsService.Feed> read(@RequestHeader("X-Demo-Account") String account,@PathVariable String academyId){
+    ResponseEntity<SlackNewsService.Feed> read(@StaffAccount String account,@PathVariable String academyId){
         accounts.authorize(account,academyId);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(slack.read(academyId));
     }

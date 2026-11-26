@@ -1,0 +1,28 @@
+services:
+  - type: web
+    name: miraenow-management-demo
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: feat/render-demo-deployment
+    dockerfilePath: ./deploy/management/Dockerfile
+    dockerContext: .
+    autoDeployTrigger: "off"
+    healthCheckPath: /api/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: deploy
+      - key: MIRAENOW_POSTGRES_NAMESPACE
+        value: cloud-auth-demo
+      - key: MIRAENOW_POSTGRES_SSL_ROOT_CERT
+        value: /etc/secrets/supabase-ca.crt
+      - key: MIRAENOW_POSTGRES_URL
+        sync: false
+      - key: MIRAENOW_POSTGRES_USERNAME
+        sync: false
+      - key: MIRAENOW_POSTGRES_PASSWORD
+        sync: false
+      - key: MIRAENOW_AUTH_PROJECT_URL
+        sync: false
+      - key: MIRAENOW_AUTH_PUBLISHABLE_KEY
+        sync: false

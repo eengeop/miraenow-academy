@@ -1,13 +1,26 @@
 name: Management prototype check
 on:
   pull_request:
-    paths: ['apps/**', '.github/workflows/management-check.yml']
+    paths: ['apps/**', 'deploy/management/**', '.dockerignore', 'render.yaml', '.github/workflows/management-check.yml']
   push:
     branches: [main]
-    paths: ['apps/**', '.github/workflows/management-check.yml']
+    paths: ['apps/**', 'deploy/management/**', '.dockerignore', 'render.yaml', '.github/workflows/management-check.yml']
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: codex_test
+          POSTGRES_PASSWORD: local-test-only
+          POSTGRES_DB: miraenow_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U codex_test -d miraenow_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      MIRAENOW_TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/miraenow_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -25,3 +38,4 @@ jobs:
           cache-dependency-path: apps/management-web/package-lock.json
       - run: npm ci && npm run build
         working-directory: apps/management-web
+      - run: docker build -f deploy/management/Dockerfile -t miraenow-management:check .

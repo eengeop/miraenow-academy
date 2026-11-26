@@ -36,3 +36,5 @@
 [data-theme=dark] .lesson-attendance small{color:#b6c5db}[data-theme=dark] .block-action-panel{border-color:#43546c}
 
 [data-theme=dark] .roster-stats article,[data-theme=dark] .roster-summary{background:#1d2b40;border-color:#34445a}[data-theme=dark] .teacher-note-list article{border-color:#34445a}[data-theme=dark] .roster-stats span,[data-theme=dark] .roster-last-note,[data-theme=dark] .teacher-note-list time,[data-theme=dark] .teacher-note-list small,[data-theme=dark] .my-students .section-banner small{color:#a5b6cc}
+
+[data-theme=dark] .roster-candidate-list article{border-color:#34445a}[data-theme=dark] .roster-candidate-list small{color:#a5b6cc}

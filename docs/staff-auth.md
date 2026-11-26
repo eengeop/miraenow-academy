@@ -57,3 +57,16 @@ VALUES (:namespace,:auth_user_uuid,:unique_account_id,:display_name,:role,:acade
 공식 참고: [Supabase 서명키](https://supabase.com/docs/guides/auth/signing-keys), [API 키 종류](https://supabase.com/docs/guides/getting-started/api-keys).
 
 최종 자동 검증: 백엔드 87건(실제 로컬 PostgreSQL 통합 검사 포함), Node 65건, React 타입 검사와 배포 빌드 통과. 실제 휴대폰 확인과 PR 모바일 캡처 첨부는 별도 확인 대상이다.
+
+
+## 2026-11-27 로그인 화면 디자인
+
+안내장에 사용하던 전구 벡터 로고를 관리 앱에 재사용한다. 별도 흰 로고 배경 없이 남색(#253862)·노란색(#febd17) 브랜드 영역과 밝은 입력 영역을 나누고, 대각선 로고 패턴은 낮은 대비와 넓은 간격으로 둔다. 모바일은 브랜드 영역을 위에 배치하고 장식·설명 문구를 줄인다. 외부 폰트나 이미지 서비스는 사용하지 않는다.
+
+아이디·비밀번호 레이블과 자동완성을 유지하고 비밀번호 보기/숨기기 버튼을 추가했다. 비밀번호는 제출 후 비우고 숨김으로 돌아가며 로그아웃 때도 숨김 상태로 초기화한다. 로그인·직원 권한 검사·계정 정보는 기존 방식을 유지한다.
+
+검증: TypeScript 검사·웹 빌드, 1280px 데스크톱과 390px/320px 모바일, 가로 넘침 없음, 비밀번호 보기/숨기기, 브라우저 오류 없음. 캡처에는 빈 로그인 입력란만 포함한다. 실제 기기 확인은 별도다.
+
+![데스크톱 로그인](images/staff-login-desktop.jpg)
+
+![모바일 로그인](images/staff-login-mobile.jpg)

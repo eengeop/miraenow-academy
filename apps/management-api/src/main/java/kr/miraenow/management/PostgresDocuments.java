@@ -56,7 +56,7 @@ final class PostgresDocuments implements AutoCloseable {
                     (parameters.containsKey("sslfactory")&&!parameters.get("sslfactory").equals(List.of("org.postgresql.ssl.DefaultJavaSSLFactory")))))throw new IllegalArgumentException();
         }catch(Exception ignored){throw new IllegalArgumentException("PostgreSQL 주소·사용자·비밀번호·저장 공간 이름을 확인하세요. 외부 DB는 sslmode=verify-full이 필요합니다.");}
     }
-    private Connection connect() throws SQLException {
+    Connection connect() throws SQLException {
         Properties props=new Properties();props.setProperty("user",user);props.setProperty("password",password);
         jdbcSettings.forEach(props::setProperty);props.setProperty("ApplicationName","miraenow-demo");
         return DriverManager.getConnection(url,props);

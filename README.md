@@ -1,6 +1,6 @@
 # MiraeNow Academy
 
-Spring Boot와 React로 만든 새 [학원 관리 로컬 프로토타입](docs/management-prototype.md)은 `apps/`에 있습니다. 학생 등록·시간표·정기 월 원비 화면을 가상 자료로 확인합니다.
+Spring Boot와 React로 만든 새 [학원 관리 로컬 프로토타입](docs/management-prototype.md)은 `apps/`에 있습니다. 학생 등록·시간표·정기 월 원비 화면을 가상 자료로 확인합니다. 공개 배포를 위한 [직원 로그인·권한 안내](docs/staff-auth.md)도 제공합니다.
 
 학생·시간표·원비·보강으로 확장하기 위한 첫 운영 설계는 [학원 관리 프로그램 1차 설계안](docs/academy-management-design.md)에 정리했습니다. 아직 구현되지 않은 기능이며, 실제 학생 자료 없이 단계별로 검증합니다.
 

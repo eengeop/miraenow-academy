@@ -36,8 +36,10 @@ class PostgresPersistenceTest {
         var rate=api.tuitionRates("owner","a").getFirst();api.editRate("owner","a",rate.id(),new TuitionCatalog.RateInput(rate.subject(),rate.level(),rate.course(),123456,rate.basis(),"가상 원비 수정",rate.grades(),rate.weeklyLessons()));
         api.createFolder("owner","a","materials",new DemoController.FolderInput("가상 DB폴더",null));
         api.recordTestMessage("owner","a",new DemoController.TestMessage("가상 시험 메시지",List.of(new DemoController.MessageRecipient(id,"학생")),0,null));
-        var slack=new SlackNewsService(storage.document("slack-command-news"),clock,"T0123456789",Map.of("a","C0123456789"),true);
+        var gateway=new SlackPublicationTest.Gateway();
+        var slack=new SlackNewsService(storage.document("slack-command-news"),clock,"T0123456789",Map.of("a","C0123456789"),gateway);
         var draft=slack.open("T0123456789","C0123456789","U0123456789","/보강","fake-trigger");slack.submit(draft.id(),"T0123456789","U0123456789","가상 보강 DB 시험");
+        slack.publishNext();assertEquals(1,gateway.posted);
         storage.close();var restartedStorage=storage(namespace);var restarted=new DemoController(clock,restartedStorage,true);
         assertTrue(restarted.students("owner","a").stream().anyMatch(s->id.equals(s.get("id"))));
         assertTrue(restarted.lessons("owner","a").stream().anyMatch(l->l.studentId().equals(id)));
@@ -45,9 +47,12 @@ class PostgresPersistenceTest {
         assertEquals(123456,restarted.tuitionRates("owner","a").getFirst().amount());
         assertTrue(restarted.library("owner","a","materials").folders().stream().anyMatch(f->f.name().equals("가상 DB폴더")));
         assertEquals(1,restarted.messageHistory("owner","a").size());assertTrue(restarted.messageHistory("teacher-b","b").isEmpty());
-        var restartedSlack=new SlackNewsService(restartedStorage.document("slack-command-news"),clock,"T0123456789",Map.of("a","C0123456789"),true);
+        var restartedSlack=new SlackNewsService(restartedStorage.document("slack-command-news"),clock,"T0123456789",Map.of("a","C0123456789"),gateway);
         assertEquals(1,restartedSlack.read("a").entries().size());assertTrue(restartedSlack.read("b").entries().isEmpty());
         restartedSlack.submit(draft.id(),"T0123456789","U0123456789","재전송");assertEquals(1,restartedSlack.read("a").entries().size());
+        restartedSlack.publishNext();assertEquals(1,gateway.posted);
+        assertEquals("PUBLISHED",restartedSlack.read("a").entries().getFirst().deliveryState());
+        assertEquals("가상 작성자",restartedSlack.read("a").entries().getFirst().authorName());
         assertFalse(Files.exists(directory.resolve("timetable.json")));assertFalse(Files.exists(directory.resolve("slack-command-news.json")));
     }
     @Test void staleWriterCannotOverwriteACommittedChangeAndMustRestart(){

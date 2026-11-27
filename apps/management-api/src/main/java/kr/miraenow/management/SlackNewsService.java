@@ -14,7 +14,9 @@ public class SlackNewsService {
     static final Map<String,String> COMMANDS=Map.of("/공지","공지","/보강","보강","/결석","결석","/신규","신규 문의");
     record Entry(String id,String category,String text,String postedAt,String url,int replyCount,boolean attachments,
                  String authorName,String deliveryState,String deliveryMessage,boolean hasThread) {}
-    record Feed(String state,String message,String weekStart,String weekEnd,String fetchedAt,boolean truncated,List<Entry> entries) {}
+    record Feed(String state,String message,String weekStart,String weekEnd,String fetchedAt,boolean truncated,List<Entry> entries,boolean canDelete) {
+        Feed deletionAllowed(boolean allowed){return new Feed(state,message,weekStart,weekEnd,fetchedAt,truncated,entries,allowed);}
+    }
     record Saved(String id,String academyId,String team,String channel,String actor,String category,String text,String postedAt,
                  String authorName,String slackTs,String deliveryState,String deliveryMessage) {
         Saved {
@@ -36,6 +38,7 @@ public class SlackNewsService {
     private final Map<String,Draft> drafts=new HashMap<>();
     private final Map<String,String> triggers=new HashMap<>();
     private final Map<String,CachedThread> threads=new HashMap<>();
+    private final Set<String> deleting=new HashSet<>();
     private final JsonMapper json=JsonMapper.builder().build();
     private List<Saved> saved=new ArrayList<>();
     private volatile boolean connected;
@@ -112,14 +115,40 @@ public class SlackNewsService {
     }
     private void resolvePreviousAuthor(){
         Saved entry;
-        synchronized(this){entry=saved.stream().filter(s->s.authorName().isBlank()&&team.equals(s.team())&&channels.getOrDefault(s.academyId(),"").equals(s.channel())).findFirst().orElse(null);}
+        synchronized(this){entry=saved.stream().filter(s->!Set.of("DELETED","DELETING").contains(s.deliveryState())&&s.authorName().isBlank()&&team.equals(s.team())&&channels.getOrDefault(s.academyId(),"").equals(s.channel())).findFirst().orElse(null);}
         if(entry==null)return;
         String author=gateway.authorName(entry.actor());
         if(author==null||author.isBlank()||author.equals("Slack 사용자"))return;
         synchronized(this){
             var current=saved.stream().filter(s->s.id().equals(entry.id())).findFirst().orElseThrow();
-            replace(current.delivery(current.deliveryState(),current.slackTs(),author,current.deliveryMessage()));
+            if(!current.deliveryState().equals("DELETED"))replace(current.delivery(current.deliveryState(),current.slackTs(),author,current.deliveryMessage()));
         }
+    }
+    void delete(String academy,String id){
+        Saved entry;
+        synchronized(this){
+            document.check();
+            entry=saved.stream().filter(s->s.id().equals(id)&&s.academyId().equals(academy)).findFirst()
+                    .orElseThrow(()->new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND,"소식을 찾지 못했습니다."));
+            if(entry.deliveryState().equals("DELETED"))return;
+            if(deleting.contains(id)||entry.deliveryState().equals("SENDING"))
+                throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"게시 또는 삭제 중입니다. 잠시 후 다시 시도하세요.");
+            if(entry.deliveryState().equals("UNKNOWN"))
+                throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Slack 게시 결과가 불확실합니다. 게시글 확인 후 운영자에게 문의하세요.");
+            if(!entry.slackTs().isBlank()&&(!team.equals(entry.team())||!channels.getOrDefault(academy,"").equals(entry.channel())||gateway==null||!entry.slackTs().matches("[0-9]+\\.[0-9]+")))
+                throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Slack 채널 연결을 확인하세요. 웹 기록은 유지했습니다.");
+            replace(entry.delivery("DELETING",entry.slackTs(),entry.authorName(),"삭제를 완료하지 못했다면 다시 시도해 주세요."));
+            deleting.add(id);
+        }
+        try{
+            if(!entry.slackTs().isBlank())gateway.delete(entry.channel(),entry.slackTs());
+            synchronized(this){
+                // Retain only routing/idempotency metadata; redact the deleted body and author.
+                replace(new Saved(entry.id(),entry.academyId(),entry.team(),entry.channel(),"","","",entry.postedAt(),"",entry.slackTs(),"DELETED",""));
+                drafts.remove(id);triggers.values().removeIf(value->value.equals(id));threads.keySet().removeIf(key->key.startsWith(id+":"));
+            }
+        }catch(SlackNewsGateway.Failure failure){throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_GATEWAY,failure.getMessage());}
+        finally{synchronized(this){deleting.remove(id);}}
     }
     private void replace(Saved entry){
         var next=new ArrayList<>(saved);for(int i=0;i<next.size();i++)if(next.get(i).id().equals(entry.id())){next.set(i,entry);persist(next);saved=next;return;}
@@ -133,6 +162,8 @@ public class SlackNewsService {
         document.check();
         entry=saved.stream().filter(s->s.academyId().equals(academy)&&s.id().equals(id)).findFirst()
                 .orElseThrow(()->new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND,"소식을 찾지 못했습니다."));
+        if(entry.deliveryState().equals("DELETED")||entry.deliveryState().equals("DELETING"))
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND,"삭제됐거나 삭제 중인 소식입니다.");
         if(!team.equals(entry.team())||!channels.getOrDefault(academy,"").equals(entry.channel())||!entry.slackTs().matches("[0-9]+\\.[0-9]+")||gateway==null)
             throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Slack에 게시된 소식의 댓글만 볼 수 있습니다.");
         var cached=threads.get(key);
@@ -141,7 +172,10 @@ public class SlackNewsService {
         try{
             var page=gateway.replies(entry.channel(),entry.slackTs(),cursor);
             var view=new ThreadPage(page.replies(),page.nextCursor(),clock.instant().toString());
-            synchronized(this){if(threads.size()>=500)threads.clear();threads.put(key,new CachedThread(view,clock.instant().plusSeconds(30)));}return view;
+            synchronized(this){
+                if(saved.stream().anyMatch(s->s.id().equals(id)&&Set.of("DELETED","DELETING").contains(s.deliveryState())))
+                    throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND,"삭제됐거나 삭제 중인 소식입니다.");
+                if(threads.size()>=500)threads.clear();threads.put(key,new CachedThread(view,clock.instant().plusSeconds(30)));}return view;
         }catch(SlackNewsGateway.Failure failure){throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_GATEWAY,failure.getMessage());}
     }
     synchronized Feed read(String academy){
@@ -149,13 +183,13 @@ public class SlackNewsService {
         var start=clock.instant().atZone(ZoneId.of("Asia/Seoul")).toLocalDate().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         var startInstant=start.atStartOfDay(ZoneId.of("Asia/Seoul")).toInstant();
         var endInstant=start.plusDays(7).atStartOfDay(ZoneId.of("Asia/Seoul")).toInstant();
-        var entries=saved.reversed().stream().filter(e->e.academyId().equals(academy)&&!Instant.parse(e.postedAt()).isBefore(startInstant)&&Instant.parse(e.postedAt()).isBefore(endInstant)&&!Instant.parse(e.postedAt()).isAfter(clock.instant()))
+        var entries=saved.reversed().stream().filter(e->!e.deliveryState().equals("DELETED")&&e.academyId().equals(academy)&&!Instant.parse(e.postedAt()).isBefore(startInstant)&&Instant.parse(e.postedAt()).isBefore(endInstant)&&!Instant.parse(e.postedAt()).isAfter(clock.instant()))
                 .map(e->new Entry(e.id(),e.category(),e.text(),e.postedAt(),e.slackTs().isBlank()?"":"https://slack.com/app_redirect?team="+e.team()+"&channel="+e.channel(),0,false,
                         e.authorName().isBlank()?"작성자 확인 전":e.authorName(),e.deliveryState(),e.deliveryMessage(),!e.slackTs().isBlank())).toList();
         boolean configured=!channels.getOrDefault(academy,"").isBlank();
         String state=!configured?"DISCONNECTED":connected?"CONNECTED":"SETUP";
         String message=!configured?"이 학원은 Slack 명령어가 연결되지 않았습니다.":connected?"명령어로 등록한 소식과 해당 게시글의 댓글만 표시합니다. 일반 채널 글은 수집하지 않습니다.":connectionMessage;
-        return new Feed(state,message,start.toString(),start.plusDays(6).toString(),clock.instant().toString(),false,entries);
+        return new Feed(state,message,start.toString(),start.plusDays(6).toString(),clock.instant().toString(),false,entries,false);
     }
     private void persist(List<Saved> next){
         document.write(json.writeValueAsBytes(next));

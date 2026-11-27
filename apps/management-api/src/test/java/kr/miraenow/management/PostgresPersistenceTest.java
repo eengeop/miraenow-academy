@@ -27,6 +27,14 @@ class PostgresPersistenceTest {
     }
     StateStorage storage(String namespace){return new StateStorage(directory.toString(),"postgres",url,USER,PASSWORD,namespace);}
     String namespace(){return "test-"+UUID.randomUUID();}
+    @Test void deletedSlackNewsStaysDeletedInPostgresAndIsNotPublishedAgain(){
+        String namespace=namespace();var original=storage(namespace);var gateway=new SlackDeletionTest.Gateway();
+        var news=new SlackNewsService(original.document("slack-command-news"),clock,"T0123456789",Map.of("a","C0123456789"),gateway);
+        var draft=news.open("T0123456789","C0123456789","U0123456789","/보강","delete-trigger");
+        news.submit(draft.id(),"T0123456789","U0123456789","가상 DB 삭제 시험");news.publishNext();news.delete("a",draft.id());original.close();
+        var restarted=storage(namespace);var loaded=new SlackNewsService(restarted.document("slack-command-news"),clock,"T0123456789",Map.of("a","C0123456789"),gateway);
+        loaded.publishNext();loaded.delete("a",draft.id());assertTrue(loaded.read("a").entries().isEmpty());assertEquals(1,gateway.posted);assertEquals(1,gateway.removed);
+    }
     @Test void allSixAggregatesSurviveAWholeApplicationRestartWithoutLocalFiles(){
         String namespace=namespace();var storage=storage(namespace);var api=new DemoController(clock,storage,true);
         var student=api.create("owner","a",new DemoController.Enrollment("가상 DB학생","가상초","초5",List.of(new DemoController.Course("수학",220000)),"000-0000-0000","","가상 메모"));

@@ -1,13 +1,30 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 
 type Entry={id:string;category:string;text:string;postedAt:string;authorName?:string;url?:string;hasThread?:boolean;deliveryState?:string;deliveryMessage?:string};
-type Feed={state:'DISCONNECTED'|'CONNECTED'|'SETUP';message:string;weekStart:string;weekEnd:string;fetchedAt:string;entries:Entry[]};
+type Feed={state:'DISCONNECTED'|'CONNECTED'|'SETUP';message:string;weekStart:string;weekEnd:string;fetchedAt:string;entries:Entry[];canDelete?:boolean};
 type Reply={id:string;authorName:string;text:string;postedAt:string;attachments:boolean};
 type ThreadPage={replies:Reply[];nextCursor:string;fetchedAt:string};
 type Request=(path:string,init?:RequestInit)=>Promise<unknown>;
 const examples:Entry[]=[{id:'example-1',category:'보강',text:'가상학생 1의 보강 가능 시간을 확인해 주세요.',postedAt:'',authorName:'가상 선생님'},{id:'example-2',category:'결석',text:'가상학생 2 결석 전달 예시입니다.',postedAt:'',authorName:'가상 선생님'}];
 const date=(value:string)=>value?new Date(value).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'';
-const deliveryLabels:Record<string,string>={PENDING:'Slack 게시 대기',SENDING:'Slack 게시 중',PUBLISHED:'Slack 게시 완료',FAILED:'Slack 게시 실패',UNKNOWN:'Slack 게시 확인 필요',LEGACY:'이전 웹 전용 기록'};
+const deliveryLabels:Record<string,string>={PENDING:'Slack 게시 대기',SENDING:'Slack 게시 중',PUBLISHED:'Slack 게시 완료',FAILED:'Slack 게시 실패',UNKNOWN:'Slack 게시 확인 필요',LEGACY:'이전 웹 전용 기록',DELETING:'삭제 확인 필요 · 재시도 가능'};
+
+function DeleteNewsButton({entry,request,onDeleted}:{entry:Entry;request:Request;onDeleted:()=>void}){
+ const [armed,setArmed]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const cancel=useRef<HTMLButtonElement>(null),trigger=useRef<HTMLButtonElement>(null);
+ const previousArmed=useRef(false);
+ useEffect(()=>{if(armed)cancel.current?.focus();else if(previousArmed.current)trigger.current?.focus();previousArmed.current=armed;},[armed]);
+ function close(){if(busy)return;setArmed(false);setError('');}
+ async function remove(){if(busy)return;setBusy(true);setError('');try{await request(`/${encodeURIComponent(entry.id)}`,{method:'DELETE'});onDeleted();}catch(error){setError((error as Error).message);}finally{setBusy(false);}}
+ const blocked=['SENDING','UNKNOWN'].includes(entry.deliveryState??'');
+ return <div className="news-delete">
+  {!armed?<button ref={trigger} className="danger-button" disabled={blocked} title={blocked?'게시 상태를 확인한 뒤 삭제할 수 있습니다.':undefined} onClick={()=>setArmed(true)}>{entry.deliveryState==='DELETING'?'삭제 다시 시도':'삭제'}</button>:<div role="group" aria-label="소식 삭제 확인" onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();close();}}}>
+   <b>이 소식을 삭제할까요?</b><p>{entry.hasThread?'Slack 봇 게시글과 웹 소식을 삭제합니다. 스레드 댓글의 개별 삭제는 포함하지 않습니다.':'웹 소식을 삭제하고 대기 중인 Slack 게시를 취소합니다.'} 복구할 수 없습니다.</p>
+   {error&&<p role="alert" className="error">{error}</p>}
+   <div className="actions"><button ref={cancel} disabled={busy} onClick={close}>취소</button><button className="danger-button" disabled={busy} onClick={()=>void remove()}>{busy?'삭제 중…':'삭제 확정'}</button></div>
+  </div>}
+ </div>;
+}
 
 function NewsThread({entry,request}:{entry:Entry;request:Request}){
  const [open,setOpen]=useState(false),[page,setPage]=useState<ThreadPage|null>(null),[loading,setLoading]=useState(false),[error,setError]=useState('');
@@ -34,6 +51,7 @@ function NewsThread({entry,request}:{entry:Entry;request:Request}){
 export function WeeklyNewsPanel({request}:{request:Request}){
  const [feed,setFeed]=useState<Feed|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState('');
  const [filter,setFilter]=useState('전체'),[query,setQuery]=useState(''),[showExamples,setShowExamples]=useState(false);
+ const [notice,setNotice]=useState('');
  useEffect(()=>{let active=true;request('').then(data=>{if(active)setFeed(data as Feed);}).catch(error=>{if(active)setError(error.message);}).finally(()=>{if(active)setLoading(false);});return()=>{active=false;};},[]);
  async function refresh(){setLoading(true);setShowExamples(false);setError('');try{setFeed(await request('') as Feed);}catch(error){setError((error as Error).message);}finally{setLoading(false);}}
  const entries=showExamples?examples:feed?.entries||[];
@@ -44,6 +62,7 @@ export function WeeklyNewsPanel({request}:{request:Request}){
    <div className="actions"><button disabled={loading} onClick={refresh}>{loading?'불러오는 중…':'새로고침'}</button>{feed?.state==='DISCONNECTED'&&<button onClick={()=>setShowExamples(value=>!value)}>{showExamples?'가상 예시 숨기기':'가상 예시 보기'}</button>}</div>
   </div>
   {error&&<p role="alert" className="error">{error}</p>}
+  {notice&&<p role="status" className="success">{notice}</p>}
   <p className="fee-help">Slack에서 /공지 · /보강 · /결석 · /신규 → 내용 입력 → 등록하면 웹에 저장하고 현재 Slack 채널에도 게시합니다.</p>
   {feed&&<p className="fee-help">{feed.weekStart} ~ {feed.weekEnd} · 한국 시간 기준 · 새로고침하면 게시 상태를 확인할 수 있습니다.</p>}
   <div className="toolbar"><input aria-label="소식 검색" placeholder="소식 내용·작성자 검색" value={query} onChange={event=>setQuery(event.target.value)}/></div>
@@ -56,6 +75,7 @@ export function WeeklyNewsPanel({request}:{request:Request}){
    {entry.deliveryMessage&&<p className="news-warning" role="status">{entry.deliveryMessage}</p>}
    {entry.url&&<a href={entry.url} target="_blank" rel="noopener noreferrer">Slack 채널 열기 ↗</a>}
    {entry.hasThread&&<NewsThread entry={entry} request={request}/>}
+   {feed?.canDelete&&!showExamples&&<DeleteNewsButton entry={entry} request={request} onDeleted={()=>{setFeed(current=>current?{...current,entries:current.entries.filter(item=>item.id!==entry.id)}:current);setNotice('소식을 삭제했습니다.');}}/>}
   </article>)}</div>
   {!loading&&!filtered.length&&<div className="empty"><h3>표시할 소식이 없습니다.</h3><p>이번 주에 명령어로 등록한 소식과 검색·분류 조건을 확인하세요.</p></div>}
   <p className="fee-help">일반 채널 글은 가져오지 않습니다. 댓글 보기를 누르면 해당 게시글의 스레드만 조회합니다. 댓글 작성·수정·삭제와 첨부파일 확인은 Slack에서 해 주세요. 이전 웹 전용 기록은 자동으로 게시하지 않습니다.</p>

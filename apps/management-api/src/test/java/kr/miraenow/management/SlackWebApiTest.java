@@ -2,6 +2,8 @@ package kr.miraenow.management;
 
 import com.slack.api.methods.MethodsClient;
 import com.slack.api.methods.request.chat.ChatPostMessageRequest;
+import com.slack.api.methods.request.chat.ChatDeleteRequest;
+import com.slack.api.methods.response.chat.ChatDeleteResponse;
 import com.slack.api.methods.request.conversations.ConversationsRepliesRequest;
 import com.slack.api.methods.request.users.UsersInfoRequest;
 import com.slack.api.methods.response.chat.ChatPostMessageResponse;
@@ -19,6 +21,14 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class SlackWebApiTest {
+    @Test void deletionTreatsAlreadyAbsentMessageAsSuccessAndKeepsFailuresSafe()throws Exception{
+        var client=mock(MethodsClient.class);var response=new ChatDeleteResponse();response.setOk(false);response.setError("message_not_found");
+        when(client.chatDelete(any(ChatDeleteRequest.class))).thenReturn(response);var api=new SlackWebApi(client);api.delete("C0123456789","1795687200.000001");
+        var request=ArgumentCaptor.forClass(ChatDeleteRequest.class);verify(client).chatDelete(request.capture());assertEquals("C0123456789",request.getValue().getChannel());assertEquals("1795687200.000001",request.getValue().getTs());
+        response.setError("cant_delete_message");assertThrows(SlackNewsGateway.Failure.class,()->api.delete("C0123456789","1795687200.000001"));
+        when(client.chatDelete(any(ChatDeleteRequest.class))).thenThrow(new IOException("private detail"));
+        var failure=assertThrows(SlackNewsGateway.Failure.class,()->api.delete("C0123456789","1795687200.000001"));assertTrue(failure.uncertain);assertFalse(failure.getMessage().contains("private detail"));
+    }
     SlackNewsService.Saved entry(){return new SlackNewsService.Saved("id","a","T0123456789","C0123456789","U0123456789","보강","<!channel> <script>가상 내용</script>","2026-11-26T10:00:00Z","","","PENDING","");}
     @Test void postsAsBotWithAuthorAndPlainTextAndCachesName() throws Exception {
         var client=mock(MethodsClient.class);var user=new User();user.setRealName("가상 선생님");

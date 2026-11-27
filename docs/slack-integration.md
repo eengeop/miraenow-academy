@@ -52,3 +52,17 @@ miraenow.slack.commands-enabled=true
 - 타인의 실제 Slack 자료를 PR·캡처에 넣지 않고, 가상 내용으로 확인한다. 관리자 승인·실제 앱 등록과 입력창 동작 검증 전에는 배포·연동 완료로 보고하지 않는다.
 
 공식 문서: [Socket Mode](https://docs.slack.dev/apis/events-api/using-socket-mode/), [Java SDK 연결](https://docs.slack.dev/tools/java-slack-sdk/guides/socket-mode/), [명령어 manifest](https://docs.slack.dev/reference/app-manifest/), [앱 승인](https://slack.com/help/articles/360024269514-Manage-app-requests-for-your-workspace).
+
+## Render로 수신기 이전
+
+로컬 서버와 Render 서버를 같은 Slack 앱으로 동시에 연결하지 않는다. Socket Mode의 요청은 여러 연결 중 하나에 전달될 수 있고, 입력창 초안은 서버 메모리에 있으므로 다른 서버에 제출이 전달되면 저장하지 못할 수 있다.
+
+1. 프로젝트 루트에서 `java scripts/PrepareRenderSlackEnvironment.java`를 실행한다. 기존 비공개 설정의 토큰·팀·학원별 채널을 검증해 `apps/management-api/private/render-slack.env`만 만든다. DB·직원 인증 설정이나 PC에 저장된 소식은 포함하지 않는다. 이 파일은 Git에서 제외된다.
+2. 로컬 `private/slack.properties`의 `miraenow.slack.commands-enabled`를 `false`로 바꾸고 실행 중인 로컬 수신기를 종료하거나 재시작해 연결을 끊는다. 파일 설정만 바꾸어도 실행 중인 연결은 종료되지 않는다. 사용 중이던 미제출 입력창은 닫는다.
+3. Render의 기존 서비스 Environment → Edit → More options → Import from .env에서 생성한 파일만 가져온다. 기존 DB·인증 환경변수와 CA 인증서는 유지한다. `MIRAENOW_SLACK_COMMANDS_ENABLED=true` 환경변수는 deploy 프로필의 기본 비활성화 값을 덮어쓴다.
+4. 설정 저장 후 **기존에 검증한 배포 커밋으로 재배포**한다. 검토 브랜치가 여러 개이므로 연결 브랜치의 최신 커밋을 무조건 배포하지 않는다. 이 설정 이전 자체에는 앱 코드 변경이 필요 없다.
+5. HTTPS 웹을 열어 서버가 깨어난 뒤 ‘이번 주 소식’에서 연결 상태를 확인한다. 지정 채널에서 `/보강`으로 가상 문구를 등록하고 웹에 한 번만 나타나는지 확인한다. 포천은 채널을 별도로 연결하기 전까지 미연결이어야 한다. 재배포 뒤에도 등록 내용이 PostgreSQL에 남는지 확인한다.
+
+Render Free의 절전 중에는 Socket Mode 명령어 수신을 보장하지 않는다. 웹을 먼저 열어 연결이 복구된 후 시연한다. 상시 수신은 잠들지 않는 유료 서비스 또는 별도 수신 구조가 필요하며, 절전을 피하기 위한 인위적인 요청을 추가하지 않는다. 한 개 인스턴스로 운영하며 수평 확장·이전 서버와 겹치는 배포는 공유 초안 저장 및 중복 방지 설계를 먼저 검토한다.
+
+롤백은 Render에서 수신을 끄고 서버 종료/재배포를 확인한 후 로컬 수신을 다시 켜는 순서다. 배포 PostgreSQL에 등록한 소식은 PC 파일 저장소에 자동 복사되지 않는다. 토큰은 빌드 인자·공개 저장소·PR에 넣지 않는다.

@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 class StateStorage implements AutoCloseable {
-    private static final Set<String> KEYS=Set.of("timetable","tuition-rates","library","messages","teacher-rosters","slack-command-news");
+    private static final Set<String> KEYS=Set.of("timetable","tuition-rates","library","messages","teacher-rosters","slack-command-news","slack-accounts");
     private final Path directory;
     private final PostgresDocuments postgres;
     private final Map<String,StateDocument> documents=new HashMap<>();

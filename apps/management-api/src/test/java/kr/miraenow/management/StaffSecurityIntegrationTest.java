@@ -70,6 +70,11 @@ class StaffSecurityIntegrationTest {
         mvc.perform(delete("/api/academies/a/weekly-news/fake-id")).andExpect(status().isUnauthorized());
         mvc.perform(delete("/api/academies/a/weekly-news/fake-id").header("Authorization",token(TEACHER)).header("X-Demo-Account","owner")).andExpect(status().isForbidden());
         mvc.perform(delete("/api/academies/b/weekly-news/fake-id").header("Authorization",token(MANAGER))).andExpect(status().isForbidden());
+        mvc.perform(post("/api/slack/account/connect").header("X-Demo-Account","owner")).andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/slack/account")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/slack/account").header("Authorization",token(TEACHER))).andExpect(status().isOk()).andExpect(jsonPath("$.connected").value(false));
+        mvc.perform(get("/api/slack/oauth/callback").param("state","fake").param("code","private-code")).andExpect(status().isSeeOther()).andExpect(header().string("Location","/?slack=failed"));
+        mvc.perform(post("/api/slack/oauth/callback")).andExpect(status().isUnauthorized());
     }
     @Test void ownerSeesBothAcademiesWhileStaffSeeOnlyTheirOwnAndFinanceIsRestricted()throws Exception{
         mvc.perform(get("/api/academies").header("Authorization",token(OWNER))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));

@@ -32,7 +32,8 @@ class StaffSecurity {
             .exceptionHandling(e->e.authenticationEntryPoint((request,response,error)->json(response,401,"로그인이 필요합니다."))
                 .accessDeniedHandler((request,response,error)->json(response,403,"접근 권한이 없습니다.")));
         if(settings.real()){
-            http.authorizeHttpRequests(a->a.requestMatchers("/api/auth/config","/api/health").permitAll().requestMatchers("/api/**").authenticated().anyRequest().permitAll());
+            http.authorizeHttpRequests(a->a.requestMatchers("/api/auth/config","/api/health").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.GET,"/api/slack/oauth/callback").permitAll().requestMatchers("/api/**").authenticated().anyRequest().permitAll());
             http.oauth2ResourceServer(o->o.jwt(j->j.decoder(decoders.getObject())).authenticationEntryPoint((request,response,error)->json(response,401,"로그인이 만료됐거나 유효하지 않습니다. 다시 로그인해 주세요.")));
         }else http.authorizeHttpRequests(a->a.anyRequest().permitAll());
         return http.build();

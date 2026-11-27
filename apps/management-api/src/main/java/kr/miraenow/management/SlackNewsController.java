@@ -15,4 +15,10 @@ class SlackNewsController {
         accounts.authorize(account,academyId);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(slack.read(academyId));
     }
+    @GetMapping("/{entryId}/thread")
+    ResponseEntity<SlackNewsService.ThreadPage> thread(@StaffAccount String account,@PathVariable String academyId,
+            @PathVariable String entryId,@RequestParam(defaultValue="") String cursor){
+        accounts.authorize(account,academyId);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(slack.thread(academyId,entryId,cursor));
+    }
 }

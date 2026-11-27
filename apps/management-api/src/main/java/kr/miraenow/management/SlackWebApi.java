@@ -4,6 +4,7 @@ import com.slack.api.Slack;
 import com.slack.api.SlackConfig;
 import com.slack.api.methods.MethodsClient;
 import com.slack.api.methods.request.chat.ChatPostMessageRequest;
+import com.slack.api.methods.request.chat.ChatDeleteRequest;
 import com.slack.api.methods.request.conversations.ConversationsRepliesRequest;
 import com.slack.api.methods.request.users.UsersInfoRequest;
 import com.slack.api.model.block.SectionBlock;
@@ -80,5 +81,13 @@ class SlackWebApi implements SlackNewsGateway {
     static String postedAt(String timestamp){
         try{return Instant.ofEpochSecond(Long.parseLong(timestamp.split("\\.")[0])).toString();}
         catch(Exception ignored){return "";}
+    }
+    public void delete(String channel,String timestamp){
+        try{
+            var response=client.chatDelete(ChatDeleteRequest.builder().channel(channel).ts(timestamp).build());
+            if(!response.isOk()&&!"message_not_found".equals(response.getError()))
+                throw new Failure("Slack 게시글을 삭제하지 못했습니다. 웹 기록은 유지했습니다. 권한과 채널을 확인한 뒤 다시 시도하세요.",false);
+        }catch(Failure failure){throw failure;}
+        catch(Exception ignored){throw new Failure("Slack 삭제 결과를 확인하지 못했습니다. 웹 기록은 유지했습니다. 잠시 후 삭제를 다시 시도하세요.",true);}
     }
 }

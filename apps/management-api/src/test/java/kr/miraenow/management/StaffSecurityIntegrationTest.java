@@ -67,6 +67,9 @@ class StaffSecurityIntegrationTest {
         mvc.perform(get("/api/academies/a/tuition-rates").header("Authorization",token(TEACHER)).header("X-Demo-Account","owner")).andExpect(status().isForbidden());
         mvc.perform(get("/api/academies/b/weekly-news").header("Authorization",token(TEACHER)).header("X-Demo-Account","owner")).andExpect(status().isForbidden());
         mvc.perform(get("/api/academies/a/weekly-news").header("Authorization",token(TEACHER))).andExpect(status().isOk());
+        mvc.perform(delete("/api/academies/a/weekly-news/fake-id")).andExpect(status().isUnauthorized());
+        mvc.perform(delete("/api/academies/a/weekly-news/fake-id").header("Authorization",token(TEACHER)).header("X-Demo-Account","owner")).andExpect(status().isForbidden());
+        mvc.perform(delete("/api/academies/b/weekly-news/fake-id").header("Authorization",token(MANAGER))).andExpect(status().isForbidden());
     }
     @Test void ownerSeesBothAcademiesWhileStaffSeeOnlyTheirOwnAndFinanceIsRestricted()throws Exception{
         mvc.perform(get("/api/academies").header("Authorization",token(OWNER))).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));

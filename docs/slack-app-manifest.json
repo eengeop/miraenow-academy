@@ -9,6 +9,9 @@
       {"command":"/신규","description":"학원 프로그램에 신규 문의 등록","should_escape":true}
     ]
   },
-  "oauth_config": {"scopes": {"bot": ["commands", "chat:write", "users:read", "groups:history"]}},
-  "settings": {"interactivity":{"is_enabled":true},"org_deploy_enabled": false, "socket_mode_enabled": true, "token_rotation_enabled": false}
+  "oauth_config": {
+    "redirect_urls": ["https://miraenow-management-demo.onrender.com/api/slack/oauth/callback"],
+    "scopes": {"bot": ["commands", "chat:write", "users:read", "groups:history", "channels:history"], "user": ["chat:write"]}
+  },
+  "settings": {"interactivity":{"is_enabled":true},"event_subscriptions":{"bot_events":["message.channels","message.groups"]},"org_deploy_enabled": false, "socket_mode_enabled": true, "token_rotation_enabled": false}
 }

@@ -42,6 +42,8 @@ class StaffDirectory {
         try{UUID.fromString(userId);}catch(Exception e){throw denied();}
         return query("auth_user_id",UUID.fromString(userId));
     }
+    // Server-side OAuth completion/command posting must recheck active membership without trusting request headers.
+    DemoController.Account integrationAccount(String accountId){return settings.real()?query("account_id",accountId):demo(accountId);}
     DemoController.Account byAccount(String accountId){
         if(!settings.real())return demo(accountId);
         var attributes=org.springframework.web.context.request.RequestContextHolder.getRequestAttributes();

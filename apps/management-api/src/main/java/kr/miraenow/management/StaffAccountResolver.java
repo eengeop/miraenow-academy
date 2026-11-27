@@ -23,7 +23,7 @@ class StaffAccountResolver implements WebMvcConfigurer,HandlerMethodArgumentReso
                 if(!(authentication instanceof JwtAuthenticationToken jwt))throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.UNAUTHORIZED);
                 request.setAttribute(CURRENT,staff.byUser(jwt.getToken().getSubject()));return true;
             }
-        }).addPathPatterns("/api/**").excludePathPatterns("/api/auth/config","/api/health");
+        }).addPathPatterns("/api/**").excludePathPatterns("/api/auth/config","/api/health","/api/slack/oauth/callback");
     }
     @Override public boolean supportsParameter(MethodParameter p){return p.hasParameterAnnotation(StaffAccount.class)&&p.getParameterType()==String.class;}
     @Override public Object resolveArgument(MethodParameter p,ModelAndViewContainer container,NativeWebRequest request,WebDataBinderFactory factory){

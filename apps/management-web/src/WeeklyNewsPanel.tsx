@@ -16,10 +16,10 @@ function DeleteNewsButton({entry,request,onDeleted}:{entry:Entry;request:Request
  useEffect(()=>{if(armed)cancel.current?.focus();else if(previousArmed.current)trigger.current?.focus();previousArmed.current=armed;},[armed]);
  function close(){if(busy)return;setArmed(false);setError('');}
  async function remove(){if(busy)return;setBusy(true);setError('');try{await request(`/${encodeURIComponent(entry.id)}`,{method:'DELETE'});onDeleted();}catch(error){setError((error as Error).message);}finally{setBusy(false);}}
- const blocked=['SENDING','UNKNOWN'].includes(entry.deliveryState??'');
+ const blocked=entry.deliveryState==='SENDING';
  return <div className="news-delete">
   {!armed?<button ref={trigger} className="danger-button" disabled={blocked} title={blocked?'게시 상태를 확인한 뒤 삭제할 수 있습니다.':undefined} onClick={()=>setArmed(true)}>{entry.deliveryState==='DELETING'?'삭제 다시 시도':'삭제'}</button>:<div role="group" aria-label="소식 삭제 확인" onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();close();}}}>
-   <b>이 소식을 삭제할까요?</b><p>{entry.hasThread?'Slack 봇 게시글과 웹 소식을 삭제합니다. 스레드 댓글의 개별 삭제는 포함하지 않습니다.':'웹 소식을 삭제하고 대기 중인 Slack 게시를 취소합니다.'} 복구할 수 없습니다.</p>
+   <b>웹에서 이 소식을 삭제할까요?</b><p>웹 목록에서만 삭제합니다. Slack 메시지와 스레드 댓글은 그대로 남습니다. 웹에서는 복구할 수 없습니다.</p>
    {error&&<p role="alert" className="error">{error}</p>}
    <div className="actions"><button ref={cancel} disabled={busy} onClick={close}>취소</button><button className="danger-button" disabled={busy} onClick={()=>void remove()}>{busy?'삭제 중…':'삭제 확정'}</button></div>
   </div>}
@@ -78,6 +78,6 @@ export function WeeklyNewsPanel({request}:{request:Request}){
    {feed?.canDelete&&!showExamples&&<DeleteNewsButton entry={entry} request={request} onDeleted={()=>{setFeed(current=>current?{...current,entries:current.entries.filter(item=>item.id!==entry.id)}:current);setNotice('소식을 삭제했습니다.');}}/>}
   </article>)}</div>
   {!loading&&!filtered.length&&<div className="empty"><h3>표시할 소식이 없습니다.</h3><p>이번 주에 명령어로 등록한 소식과 검색·분류 조건을 확인하세요.</p></div>}
-  <p className="fee-help">일반 채널 글은 가져오지 않습니다. 댓글 보기를 누르면 해당 게시글의 스레드만 조회합니다. 댓글 작성·수정·삭제와 첨부파일 확인은 Slack에서 해 주세요. 이전 웹 전용 기록은 자동으로 게시하지 않습니다.</p>
+  <p className="fee-help">Slack에서 원글을 삭제하면 웹에서도 정리됩니다. 웹에서만 삭제하면 Slack 메시지는 그대로 남습니다. 일반 채널 글은 가져오지 않습니다. 댓글 작성·수정·삭제와 첨부파일 확인은 Slack에서 해 주세요. 이전 웹 전용 기록은 자동으로 게시하지 않습니다.</p>
  </div>;
 }

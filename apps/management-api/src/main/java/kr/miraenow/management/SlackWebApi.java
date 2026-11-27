@@ -4,7 +4,6 @@ import com.slack.api.Slack;
 import com.slack.api.SlackConfig;
 import com.slack.api.methods.MethodsClient;
 import com.slack.api.methods.request.chat.ChatPostMessageRequest;
-import com.slack.api.methods.request.chat.ChatDeleteRequest;
 import com.slack.api.methods.request.conversations.ConversationsRepliesRequest;
 import com.slack.api.methods.request.users.UsersInfoRequest;
 import com.slack.api.model.block.SectionBlock;
@@ -18,14 +17,17 @@ import org.springframework.stereotype.Component;
 @Component
 class SlackWebApi implements SlackNewsGateway {
     private final MethodsClient client;
+    private final java.util.function.Function<SlackNewsService.Saved,String> postingToken;
     private record Name(String value,Instant expires) {}
     private final Map<String,Name> names=new HashMap<>();
     @org.springframework.beans.factory.annotation.Autowired
-    SlackWebApi(@Value("${miraenow.slack.a.token:}") String token){
+    SlackWebApi(@Value("${miraenow.slack.a.token:}") String token,SlackAccountLinks links){
         var config=new SlackConfig();config.setHttpClientCallTimeoutMillis(4000);config.setPrettyResponseLoggingEnabled(false);
         client=Slack.getInstance(config).methods(token.strip());
+        postingToken=entry->links.tokenFor(entry.team(),entry.actor(),entry.academyId());
     }
-    SlackWebApi(MethodsClient client){this.client=client;}
+    SlackWebApi(MethodsClient client){this(client,entry->{throw new Failure("본인의 Slack 계정을 연결해 주세요.",false);});}
+    SlackWebApi(MethodsClient client,java.util.function.Function<SlackNewsService.Saved,String> postingToken){this.client=client;this.postingToken=postingToken;}
     public String authorName(String actor){return name(actor);}
     private synchronized String name(String actor){
         if(actor==null||!actor.matches("[UW][A-Z0-9]{7,}"))return "Slack 사용자";
@@ -47,11 +49,12 @@ class SlackWebApi implements SlackNewsGateway {
         return value;
     }
     public Publication publish(SlackNewsService.Saved entry){
+        String userToken=postingToken.apply(entry);
         String author=name(entry.actor());
         // Plain-text blocks do not execute user supplied @channel mentions or Slack markup.
-        String content="["+entry.category()+"] 작성자: "+author+"\n"+entry.text();
+        String content="["+entry.category()+"]\n"+entry.text();
         try{
-            var result=client.chatPostMessage(ChatPostMessageRequest.builder().channel(entry.channel()).text(content).parse("none").mrkdwn(false)
+            var result=client.chatPostMessage(ChatPostMessageRequest.builder().token(userToken).channel(entry.channel()).text(content).parse("none").mrkdwn(false)
                     .unfurlLinks(false).unfurlMedia(false).blocks(List.of(SectionBlock.builder()
                             .text(PlainTextObject.builder().text(content).emoji(false).build()).build())).build());
             if(!result.isOk())throw new Failure("Slack 게시 권한·채널 설정을 확인하세요. 웹에는 저장되어 있습니다.",false);
@@ -82,12 +85,15 @@ class SlackWebApi implements SlackNewsGateway {
         try{return Instant.ofEpochSecond(Long.parseLong(timestamp.split("\\.")[0])).toString();}
         catch(Exception ignored){return "";}
     }
-    public void delete(String channel,String timestamp){
+    public boolean exists(String channel,String timestamp){
         try{
-            var response=client.chatDelete(ChatDeleteRequest.builder().channel(channel).ts(timestamp).build());
-            if(!response.isOk()&&!"message_not_found".equals(response.getError()))
-                throw new Failure("Slack 게시글을 삭제하지 못했습니다. 웹 기록은 유지했습니다. 권한과 채널을 확인한 뒤 다시 시도하세요.",false);
+            var response=client.conversationsReplies(ConversationsRepliesRequest.builder().channel(channel).ts(timestamp).limit(1).build());
+            if(!response.isOk()){
+                if(Set.of("message_not_found","thread_not_found").contains(response.getError()))return false;
+                throw new Failure("Slack 게시 상태를 확인하지 못했습니다.",false);
+            }
+            return response.getMessages()!=null&&response.getMessages().stream().anyMatch(message->timestamp.equals(message.getTs())&&!"tombstone".equals(message.getSubtype()));
         }catch(Failure failure){throw failure;}
-        catch(Exception ignored){throw new Failure("Slack 삭제 결과를 확인하지 못했습니다. 웹 기록은 유지했습니다. 잠시 후 삭제를 다시 시도하세요.",true);}
+        catch(Exception ignored){throw new Failure("Slack 게시 상태 연결에 실패했습니다.",false);}
     }
 }

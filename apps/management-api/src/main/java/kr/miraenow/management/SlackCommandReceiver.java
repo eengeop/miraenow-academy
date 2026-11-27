@@ -10,6 +10,7 @@ import com.slack.api.model.block.InputBlock;
 import com.slack.api.model.block.composition.PlainTextObject;
 import com.slack.api.model.block.element.PlainTextInputElement;
 import com.slack.api.model.view.*;
+import com.slack.api.model.event.MessageDeletedEvent;
 import com.slack.api.socket_mode.SocketModeClient;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
@@ -22,15 +23,17 @@ import org.springframework.stereotype.Component;
 @Component
 class SlackCommandReceiver {
     private final SlackNewsService news;
+    private final SlackAccountLinks links;
     private final boolean enabled;
     private final String appToken,botToken,team;
     private SocketModeApp socket;
     private final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor(r->{var t=new Thread(r,"slack-command-connection");t.setDaemon(true);return t;});
-    SlackCommandReceiver(SlackNewsService news,@Value("${miraenow.slack.commands-enabled:false}") boolean enabled,
+    SlackCommandReceiver(SlackNewsService news,SlackAccountLinks links,@Value("${miraenow.slack.commands-enabled:false}") boolean enabled,
             @Value("${miraenow.slack.app-token:}") String appToken,@Value("${miraenow.slack.a.token:}") String botToken,
-            @Value("${miraenow.slack.team-id:}") String team){this.news=news;this.enabled=enabled;this.appToken=appToken.strip();this.botToken=botToken.strip();this.team=team.strip();}
+            @Value("${miraenow.slack.team-id:}") String team){this.news=news;this.links=links;this.enabled=enabled;this.appToken=appToken.strip();this.botToken=botToken.strip();this.team=team.strip();}
     @PostConstruct void start(){if(enabled){worker.scheduleWithFixedDelay(this::connect,0,30,TimeUnit.SECONDS);
-        worker.scheduleWithFixedDelay(()->{try{news.publishNext();}catch(Exception ignored){/* Committed status remains available in the web UI. */}},3,3,TimeUnit.SECONDS);}}
+        worker.scheduleWithFixedDelay(()->{try{news.publishNext();}catch(Exception ignored){/* Committed status remains available in the web UI. */}},3,3,TimeUnit.SECONDS);
+        worker.scheduleWithFixedDelay(()->{try{news.reconcileNext();}catch(Exception ignored){}},5,5,TimeUnit.SECONDS);}}
     private void connect(){
         if(!appToken.startsWith("xapp-")||!botToken.startsWith("xoxb-")||!team.matches("T[A-Z0-9]{7,}")){
             news.connection(false,"Socket Mode의 앱 토큰·봇 토큰·워크스페이스 ID 설정을 확인하세요.");return;}
@@ -38,9 +41,14 @@ class SlackCommandReceiver {
             if(socket!=null){boolean ready=socket.getClient().verifyConnection();news.connection(ready,ready?"":"Slack 명령어 연결을 복구하는 중입니다. 이전 등록 내역은 볼 수 있습니다.");return;}
             var sdkConfig=new SlackConfig();sdkConfig.setHttpClientCallTimeoutMillis(2000);sdkConfig.setPrettyResponseLoggingEnabled(false);
             var app=new App(AppConfig.builder().slack(Slack.getInstance(sdkConfig)).singleTeamBotToken(botToken).build());
+            app.event(MessageDeletedEvent.class,(request,context)->{
+                var payload=request;var event=payload.getEvent();
+                news.remoteDeleted(payload.getTeamId(),event.getChannel(),event.getDeletedTs());return context.ack();
+            });
             for(String command:SlackNewsService.COMMANDS.keySet())app.command(command,(request,context)->{
                 var payload=request.getPayload();
                 try{
+                    if(!links.connectedActor(payload.getTeamId(),payload.getUserId(),news.academyFor(payload.getTeamId(),payload.getChannelId())))return context.ack("학원 웹의 설정 → Slack 계정 연결에서 본인 계정을 연결하고 소속 학원 채널에서 실행해 주세요.");
                     var draft=news.open(payload.getTeamId(),payload.getChannelId(),payload.getUserId(),payload.getCommand(),payload.getTriggerId());
                     var result=context.client().viewsOpen(r->r.triggerId(payload.getTriggerId()).view(modal(draft,payload.getText())));
                     return result.isOk()?context.ack():context.ack("입력창을 열지 못했습니다. 명령어를 다시 실행하세요.");
@@ -70,7 +78,7 @@ class SlackCommandReceiver {
         return View.builder().type("modal").callbackId("miraenow_news").privateMetadata(draft.id()).title(new ViewTitle("plain_text",draft.category()+" 등록",false))
                 .submit(new ViewSubmit("plain_text","등록",false)).close(new ViewClose("plain_text","취소",false)).blocks(List.of(
                     InputBlock.builder().blockId("content").label(plain("내용")).element(input.build()).build(),
-                    ContextBlock.builder().elements(List.of(plain("이 학원 웹과 현재 Slack 채널에 작성자 이름과 함께 게시합니다. 해당 게시글의 스레드 댓글도 웹에서 볼 수 있습니다."))).build())).build();
+                    ContextBlock.builder().elements(List.of(plain("웹에 저장하고 본인의 Slack 계정으로 현재 채널에 게시합니다. Slack에서 원글을 삭제하면 웹에도 반영됩니다. 웹에서만 삭제하면 Slack 메시지는 유지됩니다."))).build())).build();
     }
     @PreDestroy void close(){worker.shutdownNow();if(socket!=null)try{socket.close();}catch(Exception ignored){}}
 }

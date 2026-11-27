@@ -27,13 +27,21 @@ class PostgresPersistenceTest {
     }
     StateStorage storage(String namespace){return new StateStorage(directory.toString(),"postgres",url,USER,PASSWORD,namespace);}
     String namespace(){return "test-"+UUID.randomUUID();}
+    @Test void encryptedSlackUserConnectionSurvivesPostgresRestart(){
+        String namespace=namespace();var original=storage(namespace);var provider=new SlackAccountLinksTest.Provider();
+        var links=new SlackAccountLinks(original.document("slack-accounts"),SlackAccountLinksTest.settings(),provider,account->true,clock);
+        links.complete(SlackAccountLinksTest.state(links.start("teacher-a")),"temporary-code");original.close();
+        var restarted=storage(namespace);var loaded=new SlackAccountLinks(restarted.document("slack-accounts"),SlackAccountLinksTest.settings(),provider,account->true,clock);
+        assertTrue(loaded.status("teacher-a").connected());assertEquals("xoxp-fictional-user-token",loaded.tokenFor("T0123456789","U0123456789","a"));loaded.disconnect("teacher-a");
+        var finalStorage=storage(namespace);assertFalse(new SlackAccountLinks(finalStorage.document("slack-accounts"),SlackAccountLinksTest.settings(),provider,account->true,clock).status("teacher-a").connected());
+    }
     @Test void deletedSlackNewsStaysDeletedInPostgresAndIsNotPublishedAgain(){
         String namespace=namespace();var original=storage(namespace);var gateway=new SlackDeletionTest.Gateway();
         var news=new SlackNewsService(original.document("slack-command-news"),clock,"T0123456789",Map.of("a","C0123456789"),gateway);
         var draft=news.open("T0123456789","C0123456789","U0123456789","/보강","delete-trigger");
         news.submit(draft.id(),"T0123456789","U0123456789","가상 DB 삭제 시험");news.publishNext();news.delete("a",draft.id());original.close();
         var restarted=storage(namespace);var loaded=new SlackNewsService(restarted.document("slack-command-news"),clock,"T0123456789",Map.of("a","C0123456789"),gateway);
-        loaded.publishNext();loaded.delete("a",draft.id());assertTrue(loaded.read("a").entries().isEmpty());assertEquals(1,gateway.posted);assertEquals(1,gateway.removed);
+        loaded.publishNext();loaded.delete("a",draft.id());assertTrue(loaded.read("a").entries().isEmpty());assertEquals(1,gateway.posted);assertEquals(0,gateway.checked);
     }
     @Test void allSixAggregatesSurviveAWholeApplicationRestartWithoutLocalFiles(){
         String namespace=namespace();var storage=storage(namespace);var api=new DemoController(clock,storage,true);

@@ -81,4 +81,3 @@ npm run notices -- purge
 Cloudflare에는 가상 데모와 별도로 [운영 후보 환경](cloudflare-production.md)을 준비했습니다. 학생별 웹 업로드·링크 발급 화면을 구현했으며, Cloudflare Access 설정과 가상 자료 검증 후 운영에 사용합니다.
 
 로컬 준비가 끝난 안내장은 `npm run prepare:production-registration -- <안내장-ID>`로 수신자 대조 기록·파일 해시·만료일을 사전 검사할 수 있습니다. 결과는 Git 제외 `private/`에만 기록되고, 파일 업로드나 링크 발급은 하지 않습니다.
-
